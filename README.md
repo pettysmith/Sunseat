@@ -22,6 +22,14 @@ Sonnen-Karte für Hamburg (und überall sonst): Wo fällt gerade Sonne auf den B
 - **Zeitregler:** Unter Zoom 8 und bei Polartag oder Polarnacht umfasst er den ganzen Tag. Wird die Karte um mehr als 50 km verschoben, rechnet die App Sonnenauf- und -untergang für die neue Kartenmitte.
 - **Zeitzone:** Alle Uhrzeiten gelten in der Zeitzone des Geräts. Liegt die Kartenmitte deutlich in einer anderen Zeitzone, steht ein Hinweis darunter.
 
+## Sonnenplätze bei Zoom 10 bis 15, weltweit
+
+- **Berechnung im Browser:** Für jede Kartenkachel der Stufe 14 berechnet die App die Horizontprofile aller Cafés und Bars selbst (`liveprofiles.js`), mit derselben Methode wie die Hamburg-Datei. Gebäude kommen aus der Kachel und ihren Nachbarn.
+- **Zwischenspeicher:** 30 Tage auf dem Gerät. Das ist ein Speicher für Kartendaten, keine Bewertungen.
+- **Ab Zoom 12** rechnet die App fehlende Kacheln nach, höchstens 60 auf einmal. Darunter zeigt sie die bereits berechneten Kacheln.
+- **Dauer:** In Berlin bei Zoom 12,6 (18 Kacheln) erscheinen die ersten Sonnenplätze nach etwa 4 Sekunden, nach etwa 12 Sekunden ist alles fertig.
+- **Bäume:** Nur in Hamburg, aus dem Baumkataster. Dort hat die vorab berechnete Datei Vorrang.
+
 ## Weit herausgezoomt: vorab berechnete Horizontprofile
 
 Für das Gebiet Bahrenfeld bis Hamm und Wilhelmsburg-Nord bis Barmbek-Nord (1557 Cafés und Bars) liegt in `data/horizons.json` ein **Horizontprofil** pro Ort.
@@ -93,7 +101,7 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 2. Für den Sonnenstand (SunCalc) wirft jede Wand ein Schattenviereck vom Fuß bis zur Länge Höhe ÷ tan(Sonnenhöhe). Auch Wände zu Innenhöfen werfen Schatten.
 3. Schatten und Dächer werden portionsweise in eine Maske gezeichnet und dann unter den Straßennamen auf die Karte gelegt. Ein einziger Riesenpfad wäre bei Zoom 14 minutenlang beim Füllen. Alles andere an Land bekommt die Sonnenfarbe.
 
-Aufbau: `server/` (Cloudflare Worker für Meldungen), `config.js` (Server-Adresse), `regionlayer.js` (Tag/Nacht und Wetter bei weitem Zoom), `profiles.js` (vorab berechnete Horizontprofile), `tools/precompute-horizons.mjs` (erzeugt sie), `db.js` (IndexedDB: Zwischenspeicher, Rückmeldungen), `shadow.js` (Geometrie), `trees.js` (Baumkataster), `lod2.js` (3D-Stadtmodell), `sunlayer.js` (Kacheln laden, Sonne zeichnen), `places.js` (Cafés und Bars, Öffnungszeiten, Sonne am Sitzplatz), `app.js` (Karte und Bedienung). Tests: `npm test`.
+Aufbau: `liveprofiles.js` (Horizontprofile im Browser), `server/` (Cloudflare Worker für Meldungen), `config.js` (Server-Adresse), `regionlayer.js` (Tag/Nacht und Wetter bei weitem Zoom), `profiles.js` (vorab berechnete Horizontprofile), `tools/precompute-horizons.mjs` (erzeugt sie), `db.js` (IndexedDB: Zwischenspeicher, Rückmeldungen), `shadow.js` (Geometrie), `trees.js` (Baumkataster), `lod2.js` (3D-Stadtmodell), `sunlayer.js` (Kacheln laden, Sonne zeichnen), `places.js` (Cafés und Bars, Öffnungszeiten, Sonne am Sitzplatz), `app.js` (Karte und Bedienung). Tests: `npm test`.
 
 ## Grenzen
 

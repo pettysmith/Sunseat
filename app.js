@@ -4,6 +4,7 @@ import { clearLocalFeedback } from './db.js';
 import { API_URL } from './config.js';
 import { loadProfiles, covers, sunFraction, timeline } from './profiles.js';
 import { RegionLayer, REGION_MAX_ZOOM } from './regionlayer.js';
+import { LiveProfiles } from './liveprofiles.js';
 import { sunVector, compass } from './shadow.js';
 import { Places, SUNNY, openTimeline, subLabel, weekHours, preciseContext, preciseTimeline } from './places.js';
 
@@ -56,7 +57,7 @@ const map = new maplibregl.Map({
 map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 
-let layer, places, me, region;
+let layer, places, me, region, live;
 
 map.on('load', async () => {
   for (const l of map.getStyle().layers) if (/housenum|poi/i.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
@@ -65,6 +66,7 @@ map.on('load', async () => {
   try { tileUrl = (await (await fetch(TILES)).json()).tiles[0]; } catch { notice('Karte derzeit nicht verfügbar'); return; }
   layer = new SunLayer(map, tileUrl, { beforeId: firstLabel, onStatus, onTrees: () => { clearTimeout(state.treeTimer); state.treeTimer = setTimeout(refreshPlaces, 400); } });
   region = new RegionLayer(map, { beforeId: 'sunlayer' });
+  live = new LiveProfiles(layer);
   places = new Places(layer);
   addPlaceLayers();
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
@@ -108,7 +110,7 @@ function addPlaceLayers() {
   map.on('click', 'places-hit', (e) => {
     const f = e.features?.[0];
     if (!f) return;
-    if (String(f.properties.id).startsWith('h:')) goToProfilePlace(state.profiles.places.find((x) => x.id === f.properties.id));
+    if (String(f.properties.id).startsWith('h:')) goToProfilePlace(state.profileIndex?.get(f.properties.id));
     else select(f.properties.id);
   });
   map.on('mouseenter', 'places-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -180,7 +182,7 @@ function selectDay(offset, keepTime = null) {
   }
   // Uhrzeiten gelten in der Zeitzone des Geräts; weit entfernt darauf hinweisen
   const deviceLon = -new Date().getTimezoneOffset() / 4;   // grobe Längengrad-Entsprechung der Gerätezeitzone
-  $('tzNote').textContent = Math.abs(((c.lng - deviceLon + 540) % 360) - 180) > 22.5 ? 'Uhrzeiten in der Zeitzone dieses Geräts' : '';
+  $('tzNote').textContent = Math.abs(((c.lng - deviceLon + 540) % 360) - 180) > 45 ? 'Uhrzeiten in der Zeitzone dieses Geräts' : '';
   renderDays();
   updateSun();
   renderPlaces();
@@ -281,7 +283,7 @@ async function refreshPlaces() {
   if (!places) return;
   const run = ++placesRun;
   // Weit herausgezoomt in Hamburg: vorab berechnete Profile, nichts live laden
-  if (profileMode()) { renderPlaces(); return; }
+  if (profileMode()) { refreshProfiles(); renderPlaces(); return; }
   const keys = map.getZoom() >= OVERVIEW_ZOOM ? layer.visibleTiles() : [];
   if (!keys.length || keys.length > MAX_TILES) {
     state.places = [];
@@ -480,11 +482,32 @@ function renderPlaces() {
 
 /* ================= Vorab berechnete Sonnenplätze (weiter Zoom) ================= */
 
+const LIVE_COMPUTE_ZOOM = 12;  // ab hier fehlende Kacheln im Browser berechnen
+const LIVE_MAX_TILES = 60;     // höchstens so viele Kacheln auf einmal berechnen
+const LIVE_MAX_LOOKUP = 400;   // höchstens so viele Kacheln im Zwischenspeicher nachsehen
+
+/** Zoom 10–15: Sonnenplätze aus Horizontprofilen (Hamburg-Datei und/oder im Browser berechnet). */
 function profileMode() {
   const z = map.getZoom();
-  if (z >= PLACES_ZOOM || z < PROFILE_ZOOM || !state.profiles) return false;
-  const c = map.getCenter();
-  return covers(state.profiles, c.lat, c.lng);
+  return !!live && z >= PROFILE_ZOOM && z < PLACES_ZOOM;
+}
+
+/** Profile für den Ausschnitt laden bzw. berechnen. */
+function refreshProfiles() {
+  const keys = layer.visibleTiles();
+  state.profileTiles = keys;
+  if (keys.length > LIVE_MAX_LOOKUP) { state.profileProgress = null; renderPlaces(); return; }
+  const compute = map.getZoom() >= LIVE_COMPUTE_ZOOM && keys.length <= LIVE_MAX_TILES;
+  const run = (state.profileRun = (state.profileRun || 0) + 1);
+  let last = 0;
+  live.request(keys, {
+    compute,
+    onProgress: (done, total) => {
+      if (run !== state.profileRun) return;
+      state.profileProgress = { done, total, compute };
+      if (done === total || Date.now() - last > 700) { last = Date.now(); renderPlaces(); }
+    },
+  });
 }
 
 function goToProfilePlace(pl) {
@@ -494,15 +517,18 @@ function goToProfilePlace(pl) {
 }
 
 function renderProfiles() {
-  const pr = state.profiles;
   const i = state.idx, sun = state.suns[i];
   const f = state.filters;
   const b = map.getBounds(), c = map.getCenter();
+  // Hamburg-Datei (mit Bäumen) hat Vorrang, sonst im Browser berechnete Profile
+  const seen = new Set(), all = [];
+  for (const pl of state.profiles?.places || []) if (b.contains([pl.lon, pl.lat])) { seen.add(pl.id); all.push(pl); }
+  for (const pl of live.placesIn(state.profileTiles || [])) if (!seen.has(pl.id) && b.contains([pl.lon, pl.lat])) { seen.add(pl.id); all.push(pl); }
+  state.profileIndex = new Map(all.map((pl) => [pl.id, pl]));
   const sunny = [];
-  for (const pl of pr.places) {
-    if (!b.contains([pl.lon, pl.lat])) continue;
+  for (const pl of all) {
     if (f.cafe !== f.bar && !f[pl.kind]) continue;
-    if (sunFraction(pl, sun, pr.bins) >= SUNNY) sunny.push(pl);
+    if (sunFraction(pl, sun, 36) >= SUNNY) sunny.push(pl);
   }
   const center = { lat: c.lat, lon: c.lng };
   sunny.sort((a, b2) => metersBetween(center, a) - metersBetween(center, b2));
@@ -520,11 +546,14 @@ function renderProfiles() {
   const ul = $('list');
   ul.replaceChildren();
   const note = (text) => { const li = document.createElement('li'); li.className = 'empty'; li.textContent = text; ul.append(li); };
+  const pg = state.profileProgress;
+  if ((state.profileTiles?.length || 0) > LIVE_MAX_LOOKUP) note('Sonnenplätze erscheinen beim Heranzoomen.');
+  else if (pg && pg.done < pg.total) note(pg.compute ? `Sonnenplätze werden berechnet (${pg.done} von ${pg.total} Kartenkacheln).` : 'Weitere Sonnenplätze erscheinen beim Heranzoomen.');
   if (f.open || f.seat) note('Die Filter „Geöffnet“ und „Außenplätze“ gelten erst beim Heranzoomen.');
-  if (state.cloudy) note(cloudNote(t));
+  if (state.cloudy) note(cloudNote(state.steps[i]));
   if (sun.altDeg <= 0.5) { note(`Um ${uhr(state.steps[i])} steht die Sonne unter dem Horizont.`); return; }
   for (const pl of sunny.slice(0, MAX_LIST)) {
-    const tl = timeline(pl, state.suns, pr.bins);
+    const tl = timeline(pl, state.suns, 36);
     let j = i; while (j < tl.length && tl[j] >= SUNNY) j++;
     const until = j >= tl.length ? `Sonne bis Sonnenuntergang (${uhr(state.sunset)})` : `Sonne bis ${uhr(state.steps[j])}`;
     const li = document.createElement('li');
