@@ -1,0 +1,12 @@
+# Sunseat API – Cloudflare Worker mit D1-Datenbank für Meldungen „Sonne hier? Ja/Nein“
+name = "sunseat-api"
+main = "server/worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://pettysmith.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sunseat"
+database_id = "88a834e2-94db-4bb3-820e-ca8f03649906"

@@ -51,10 +51,18 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 - **Der Knopf „Listenansicht“** öffnet eine Liste: geöffnete Cafés und Bars, die jetzt Sonne haben, im Umkreis von 2 km um deinen Standort. Sortiert nach Entfernung, mit Gehzeit, „Sonne bis …“ und Öffnungszeit.
 - **Leere Liste:** Nach Sonnenuntergang, bei bedecktem Himmel oder wenn laut Berechnung nichts in der Sonne liegt, bleibt die Liste leer. Ein Satz sagt, warum.
 - **Bewertung „Sonne hier?“ (Ja/Nein)** in der Einzelansicht eines Ortes. Sie erscheint nur, wenn alle Bedingungen erfüllt sind:
-  - Der Standort ist höchstens 300 m entfernt und auf ±100 m genau. Beim Absenden wird er erneut geprüft.
+  - Der Standort ist höchstens 300 m entfernt und auf ±100 m genau.
   - Es ist Tag, aber nicht die Stunde vor oder nach Sonnenuntergang.
-  - Für den Ort gibt es in den letzten 10 Minuten noch keine Bewertung.
-- **Gespeichert** wird in IndexedDB auf dem Gerät: Antwort, Prognose, Sitzpunkte mit Angabe zu Gebäude- und Baumschatten, Sonnenstand, Bewölkung und Standort. Die Daten sind für die spätere Auswertung gedacht.
+  - In config.js ist eine Server-Adresse eingetragen.
+- **Meldungen gehen an den Server** (`server/worker.js`, Cloudflare Worker mit D1-Datenbank „sunseat“). Auf dem Gerät wird nichts gespeichert, frühere lokale Einträge werden gelöscht.
+- **Der Server prüft jede Meldung selbst:**
+  - Entfernung zum Ort höchstens 300 m, Genauigkeit höchstens ±100 m, Zeitstempel höchstens 5 Minuten Abweichung.
+  - Tageslicht am Ort, nicht in der Stunde um Sonnenuntergang.
+  - Herkunft nur aus der eigenen App.
+  - Höchstens eine Meldung pro Ort und Gerät in 10 Minuten und 40 pro Tag. Erkannt wird das Gerät über eine anonyme, täglich wechselnde Kennung.
+- **Gespeichert werden:** Ort, Antwort, Entfernung, Genauigkeit, Prognose mit Sitzpunkten, Sonnenstand und Wetter. Der Standort der meldenden Person wird nicht gespeichert.
+- **Auswertung:** `GET /summary?bbox=w,s,e,n` liefert die Meldungen der letzten 60 Tage je Ort.
+- **Veröffentlichen:** `.github/workflows/deploy-api.yml` veröffentlicht den Worker bei Änderungen unter `server/`. Dafür braucht das Repository die Secrets `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID`. Danach die Worker-Adresse in config.js eintragen.
 
 ## Zwischenspeicher
 
@@ -85,7 +93,7 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 2. Für den Sonnenstand (SunCalc) wirft jede Wand ein Schattenviereck vom Fuß bis zur Länge Höhe ÷ tan(Sonnenhöhe). Auch Wände zu Innenhöfen werfen Schatten.
 3. Schatten und Dächer werden portionsweise in eine Maske gezeichnet und dann unter den Straßennamen auf die Karte gelegt. Ein einziger Riesenpfad wäre bei Zoom 14 minutenlang beim Füllen. Alles andere an Land bekommt die Sonnenfarbe.
 
-Aufbau: `regionlayer.js` (Tag/Nacht und Wetter bei weitem Zoom), `profiles.js` (vorab berechnete Horizontprofile), `tools/precompute-horizons.mjs` (erzeugt sie), `db.js` (IndexedDB: Zwischenspeicher, Rückmeldungen), `shadow.js` (Geometrie), `trees.js` (Baumkataster), `lod2.js` (3D-Stadtmodell), `sunlayer.js` (Kacheln laden, Sonne zeichnen), `places.js` (Cafés und Bars, Öffnungszeiten, Sonne am Sitzplatz), `app.js` (Karte und Bedienung). Tests: `npm test`.
+Aufbau: `server/` (Cloudflare Worker für Meldungen), `config.js` (Server-Adresse), `regionlayer.js` (Tag/Nacht und Wetter bei weitem Zoom), `profiles.js` (vorab berechnete Horizontprofile), `tools/precompute-horizons.mjs` (erzeugt sie), `db.js` (IndexedDB: Zwischenspeicher, Rückmeldungen), `shadow.js` (Geometrie), `trees.js` (Baumkataster), `lod2.js` (3D-Stadtmodell), `sunlayer.js` (Kacheln laden, Sonne zeichnen), `places.js` (Cafés und Bars, Öffnungszeiten, Sonne am Sitzplatz), `app.js` (Karte und Bedienung). Tests: `npm test`.
 
 ## Grenzen
 

@@ -1,6 +1,7 @@
 // Sunseat – Sonnen-Karte mit Cafés und Bars
 import { SunLayer, MIN_ZOOM } from './sunlayer.js';
-import { addFeedback, feedbackFor } from './db.js';
+import { clearLocalFeedback } from './db.js';
+import { API_URL } from './config.js';
 import { loadProfiles, covers, sunFraction, timeline } from './profiles.js';
 import { RegionLayer, REGION_MAX_ZOOM } from './regionlayer.js';
 import { sunVector, compass } from './shadow.js';
@@ -37,6 +38,7 @@ const state = {
   filters: { open: false, sun: false, cafe: false, bar: false, seat: false, ...store.get('filters3', {}) },
   places: [], source: 'osm', rows: [], selected: null, placesKey: '',
   detent: 'medium',
+  reported: new Map(),   // Ort -> letzte Meldung in dieser Sitzung (nur im Speicher)
 };
 
 /* ================= Karte ================= */
@@ -861,10 +863,11 @@ async function renderRating(p, inf) {
   if (!box) return;
   const show = (v) => { state.rateVisible = v; const sec = $('rateBox')?.closest('section'); if (sec) sec.hidden = !v; };
   show(false);
-  if (!ratingTimeOk(p)) return;
-  const recent = (await feedbackFor(p.id)).sort((a, b) => b.ts.localeCompare(a.ts))[0];
-  if (recent && Date.now() - Date.parse(recent.ts) < FB_INTERVAL) {
-    box.innerHTML = `<p class="fb-done">Gespeichert: ${recent.answer === 'sun' ? 'Sonne' : 'keine Sonne'} (${uhr(new Date(recent.ts))}).</p>`;
+  if (!API_URL || !ratingTimeOk(p)) return;
+  // Nur für diese Sitzung im Speicher: Ort wurde gerade gemeldet (keine Speicherung auf dem Gerät)
+  const recent = state.reported.get(p.id);
+  if (recent && Date.now() - recent.at < FB_INTERVAL) {
+    box.innerHTML = `<p class="fb-done">Gemeldet: ${recent.answer === 'sun' ? 'Sonne' : 'keine Sonne'} (${uhr(new Date(recent.at))}).</p>`;
     show(true);
     return;
   }
@@ -908,10 +911,11 @@ function showRatingButtons(box, p) {
       const inf = info(p);
       if (inf && state.dayOffset === 0) { fraction = inf.sun[nearestIdx(now)]; if (inf.precise) source = 'lod2'; }
       const record = {
-        ts: now.toISOString(),
+        observedAt: now.toISOString(),
         answer,                                       // 'sun' | 'shade'
-        place: { id: p.id, osm: p.osm || null, name: p.name, kind: p.sub || p.kind, lat: p.lat, lon: p.lon, seating: p.seating },
-        user: { lat: me.lat, lon: me.lon, accuracy: Math.round(me.accuracy), distance_m: Math.round(metersBetween(me, p)) },
+        place: { id: p.id, osm: p.osm || null, name: p.name, kind: p.sub || p.kind, lat: p.lat, lon: p.lon },
+        // Standort nur zur Prüfung „vor Ort“ auf dem Server; gespeichert wird dort nur die Entfernung
+        user: { lat: me.lat, lon: me.lon, accuracy: Math.round(me.accuracy) },
         prediction: {
           fraction,                                   // Anteil der Sitzpunkte in der Sonne
           state: fraction >= SUNNY ? 'sun' : fraction > 0 ? 'part' : 'shade',
@@ -923,10 +927,19 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v12',
+        app: 'sunseat-v17',
       };
-      const id = await addFeedback(record);
-      box.innerHTML = `<p class="fb-done">Gespeichert: ${answer === 'sun' ? 'Sonne' : 'keine Sonne'} (${uhr(now)}).</p>`;
+      let ok = false;
+      try {
+        const r = await fetch(`${API_URL}/reports`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record) });
+        ok = r.ok || r.status === 429; // 429: von diesem Gerät gerade schon gemeldet
+      } catch { /* nicht erreichbar */ }
+      if (ok) {
+        state.reported.set(p.id, { answer, at: Date.now() });
+        box.innerHTML = `<p class="fb-done">Gemeldet: ${answer === 'sun' ? 'Sonne' : 'keine Sonne'} (${uhr(now)}).</p>`;
+      } else {
+        box.innerHTML = '<p class="fb-done">Nicht gemeldet: Server derzeit nicht erreichbar.</p>';
+      }
     };
   });
 }
@@ -984,4 +997,5 @@ syncChips();
 bindSheet();
 setDetent('medium', false);
 locate(true);
+clearLocalFeedback(); // frühere Versionen haben Bewertungen auf dem Gerät gespeichert
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -48,20 +48,7 @@ export function cacheSet(key, value) {
   return tx('kv', 'readwrite', (s) => s.put({ t: Date.now(), v: value }, key));
 }
 
-/** Rückmeldung speichern („ist es jetzt sonnig?“). */
-export function addFeedback(record) {
-  return tx('feedback', 'readwrite', (s) => s.add(record));
-}
-
-/** Frühere Bewertung als ersetzt markieren (bei „Ändern“). */
-export function markReplaced(old, newId) {
-  return tx('feedback', 'readwrite', (s) => s.put({ ...old, replacedBy: newId }));
-}
-
-export function allFeedback() {
-  return tx('feedback', 'readonly', (s) => s.getAll()).then((r) => r || []);
-}
-
-export function feedbackFor(placeId) {
-  return tx('feedback', 'readonly', (s) => s.index('placeId').getAll(placeId)).then((r) => r || []);
+/** Bewertungen werden nicht mehr auf dem Gerät gespeichert; frühere Einträge löschen. */
+export function clearLocalFeedback() {
+  return tx('feedback', 'readwrite', (s) => s.clear());
 }
