@@ -1,0 +1,25 @@
+# Veröffentlicht den Sunseat-Server (Cloudflare Worker + D1) bei Änderungen unter server/.
+# Benötigt die Repository-Secrets CLOUDFLARE_API_TOKEN (Rechte: Workers Scripts bearbeiten, D1 bearbeiten)
+# und CLOUDFLARE_ACCOUNT_ID.
+name: Server veröffentlichen
+on:
+  push:
+    paths: ['server/**', 'wrangler.toml', '.github/workflows/deploy-api.yml']
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Datenbank-Schema (idempotent)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute sunseat --remote --file server/schema.sql
+      - name: Worker veröffentlichen
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
