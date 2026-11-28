@@ -24,7 +24,7 @@ Sonnen-Karte für Hamburg (und überall sonst): Wo fällt gerade Sonne auf den B
 
 ## Sonnenplätze bei Zoom 10 bis 15, weltweit
 
-- **Berechnung im Browser:** Für jede Kartenkachel der Stufe 14 berechnet die App die Horizontprofile aller Cafés und Bars selbst (`liveprofiles.js`), mit derselben Methode wie die Hamburg-Datei. Gebäude kommen aus der Kachel und ihren Nachbarn.
+- **Berechnung im Browser:** Für jede Kartenkachel der Stufe 14 berechnet die App die Horizontprofile aller Cafés und Bars selbst (`liveprofiles.js`), mit derselben Methode wie die Hamburg-Datei, aber vereinfacht: ein Sitzpunkt pro Ort, nur die Himmelsrichtungen, in denen die Sonne ±40 Tage um heute steht. Gerechnet wird in Blöcken von 3×3 Kacheln von der Mitte nach außen; Nachbarkacheln nur, wenn sie schon geladen sind (in Großstädten ist eine Kachel bis zu 650 KB groß).
 - **Zwischenspeicher:** 30 Tage auf dem Gerät. Das ist ein Speicher für Kartendaten, keine Bewertungen.
 - **Ab Zoom 12** rechnet die App fehlende Kacheln nach, höchstens 60 auf einmal. Darunter zeigt sie die bereits berechneten Kacheln.
 - **Dauer:** In Berlin bei Zoom 12,6 (18 Kacheln) erscheinen die ersten Sonnenplätze nach etwa 4 Sekunden, nach etwa 12 Sekunden ist alles fertig.
@@ -101,6 +101,8 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 2. Für den Sonnenstand (SunCalc) wirft jede Wand ein Schattenviereck vom Fuß bis zur Länge Höhe ÷ tan(Sonnenhöhe). Auch Wände zu Innenhöfen werfen Schatten.
 3. Schatten und Dächer werden portionsweise in eine Maske gezeichnet und dann unter den Straßennamen auf die Karte gelegt. Ein einziger Riesenpfad wäre bei Zoom 14 minutenlang beim Füllen. Alles andere an Land bekommt die Sonnenfarbe.
 
+**Ladezeit:** Karte, Gebäude und Orte starten parallel, sobald der Kartenstil da ist; die Gebäude kommen aus denselben Kacheln wie die Karte (kein zweiter Abruf). Die Öffnungszeiten-Bibliothek und die Hamburg-Datei werden erst nachgeladen, wenn sie gebraucht werden. Die Sonnenfläche wird bei Zoom unter 15 in einfacher Pixeldichte gezeichnet und bei Wetterwechsel nicht neu berechnet.
+
 Aufbau: `liveprofiles.js` (Horizontprofile im Browser), `server/` (Cloudflare Worker für Meldungen), `config.js` (Server-Adresse), `regionlayer.js` (Tag/Nacht und Wetter bei weitem Zoom), `profiles.js` (vorab berechnete Horizontprofile), `tools/precompute-horizons.mjs` (erzeugt sie), `db.js` (IndexedDB: Zwischenspeicher, Rückmeldungen), `shadow.js` (Geometrie), `trees.js` (Baumkataster), `lod2.js` (3D-Stadtmodell), `sunlayer.js` (Kacheln laden, Sonne zeichnen), `places.js` (Cafés und Bars, Öffnungszeiten, Sonne am Sitzplatz), `app.js` (Karte und Bedienung). Tests: `npm test`.
 
 ## Grenzen
@@ -123,4 +125,4 @@ Settings → Pages → „Deploy from a branch“ → Branch und Ordner `/ (root
 - Cafés und Bars: OpenStreetMap über Overpass-API
 - 3D-Gebäudemodell LoD2-DE Hamburg und Straßenbaumkataster Hamburg: Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung bzw. BUKEA, über die Urban Data Platform (api.hamburg.de), Lizenz Datenlizenz Deutschland – Namensnennung 2.0
 - Bewölkung: Open-Meteo (CC BY 4.0)
-- `vendor/maplibre-gl.js` MapLibre GL JS 5.24.1 (BSD-3-Clause), `vendor/suncalc.js` SunCalc 1.9.0 (BSD-2-Clause), `vendor/vector-tile.js` gebündelt aus @mapbox/vector-tile 2 (BSD-3-Clause), pbf 4 (BSD-3-Clause), @mapbox/point-geometry (ISC), `vendor/opening_hours.js` opening_hours.js 3.16.0, unverändert (LGPL-3.0, `vendor/LICENSE-opening_hours-LGPL-3.0.txt`)
+- `vendor/maplibre-gl.js` MapLibre GL JS 5.24.1 (BSD-3-Clause), `vendor/suncalc.js` SunCalc 1.9.0 (BSD-2-Clause), `vendor/vector-tile.js` gebündelt aus @mapbox/vector-tile 2 (BSD-3-Clause), pbf 4 (BSD-3-Clause), @mapbox/point-geometry (ISC), `vendor/opening_hours.js` opening_hours.js 3.16.0, unverändert, und daraus mit terser verkleinert `vendor/opening_hours.min.js` (wird geladen; LGPL-3.0, `vendor/LICENSE-opening_hours-LGPL-3.0.txt`)

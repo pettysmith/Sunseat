@@ -9,6 +9,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Sunseat">
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+  <link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
+  <link rel="preload" href="https://tiles.openfreemap.org/styles/positron" as="fetch" crossorigin>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
@@ -83,9 +86,8 @@
     </div>
   </section>
 
-  <script src="vendor/suncalc.js"></script>
-  <script src="vendor/opening_hours.js"></script>
-  <script src="vendor/maplibre-gl.js"></script>
+  <script defer src="vendor/suncalc.js"></script>
+  <script defer src="vendor/maplibre-gl.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

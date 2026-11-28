@@ -63,6 +63,7 @@ export class SunLayer {
   /** Genaues 3D-Modell (LoD2) für ein Teilgebiet; ersetzt dort die OSM-Gebäude. */
   setLod2(lod) {
     this.lod2 = lod;
+    this._lodGen = (this._lodGen || 0) + 1;
     this.refresh();
   }
 
@@ -264,7 +265,8 @@ export class SunLayer {
   }
 
   _draw(r, buildings, water) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // Bei Übersicht (Zoom unter 15) reicht einfache Pixeldichte; spart drei Viertel der Füllarbeit
+    const dpr = r.zoom < 15 ? 1 : Math.min(2, window.devicePixelRatio || 1);
     const W = Math.round(r.w * (1 + 2 * OVERSCAN) * dpr), H = Math.round(r.h * (1 + 2 * OVERSCAN) * dpr);
     const cv = this.canvas;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -296,12 +298,18 @@ export class SunLayer {
       // In kleinen Portionen gefüllt: ein einziger Riesenpfad mit zehntausenden
       // überlappenden Flächen ist beim Füllen extrem langsam.
       const mask = (this.mask ||= document.createElement('canvas'));
+      const P = this._affine(r, px);
+      // Maske nur neu berechnen, wenn sich Ausschnitt, Sonnenstand oder Daten geändert haben
+      // (z. B. nicht, wenn nur die Bewölkung wechselt)
+      const maskKey = [this._regionKey(r), W, H, this.sun.altDeg.toFixed(3), this.sun.bearingDeg.toFixed(3), buildings.length,
+        this._trees?.length || 0, this.sun.date ? this.sun.date.toDateString() : '', this._lodGen || 0].join('|');
+      if (maskKey !== this._maskKey) {
+      this._maskKey = maskKey;
       if (mask.width !== W || mask.height !== H) { mask.width = W; mask.height = H; }
       const m = mask.getContext('2d');
       m.globalCompositeOperation = 'source-over';
       m.clearRect(0, 0, W, H);
       m.fillStyle = '#000';
-      const P = this._affine(r, px);
       // Im LoD2-Gebiet die OSM-Gebäude durch das 3D-Modell ersetzen
       const lod = this.lod2;
       const osm = lod ? near.filter((b) => { const [cx, cy] = centroid(b.outer[0]); return !lod.covers(cx, cy); }) : near;
@@ -312,6 +320,9 @@ export class SunLayer {
       this._chunks(m, shadowShapes(osm, this.sun, MAX_SHADOW_M, { footprints: false }), P, 150, W, H);
       // Baumkronen (nur belaubt)
       if (this._trees?.length && this.sun.date) this._chunks(m, treeShadows(this._trees, this.sun, this.sun.date), P, 150, W, H);
+      }
+      const m = mask.getContext('2d');
+      m.globalCompositeOperation = 'source-over';
 
       g.fillStyle = this.cloudy ? COLORS.sunCloudy : COLORS.sun;
       g.fillRect(0, 0, W, H);

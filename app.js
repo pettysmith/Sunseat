@@ -2,7 +2,7 @@
 import { SunLayer, MIN_ZOOM } from './sunlayer.js';
 import { clearLocalFeedback } from './db.js';
 import { API_URL } from './config.js';
-import { loadProfiles, covers, sunFraction, timeline } from './profiles.js';
+import { loadProfiles, intersectsHamburg, covers, sunFraction, timeline } from './profiles.js';
 import { RegionLayer, REGION_MAX_ZOOM } from './regionlayer.js';
 import { LiveProfiles } from './liveprofiles.js';
 import { sunVector, compass } from './shadow.js';
@@ -59,11 +59,19 @@ map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-rig
 
 let layer, places, me, region, live;
 
-map.on('load', async () => {
+// Start, sobald Kartenstil und Kachelquelle bereit sind (vor Schriften und erstem Bild)
+let started = false;
+map.on('sourcedata', (e) => { if (e.sourceId === 'openmaptiles' && e.sourceDataType === 'metadata' && map.getSource('openmaptiles')?.tiles) start(); });
+map.on('load', () => start());
+
+async function start() {
+  if (started) return;
+  started = true;
   for (const l of map.getStyle().layers) if (/housenum|poi/i.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
   const firstLabel = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-  let tileUrl;
-  try { tileUrl = (await (await fetch(TILES)).json()).tiles[0]; } catch { notice('Karte derzeit nicht verfügbar'); return; }
+  // Gebäude aus denselben Kacheln wie die Karte (bereits geladen, kein zweiter Abruf)
+  let tileUrl = map.getSource('openmaptiles')?.tiles?.[0];
+  if (!tileUrl) try { tileUrl = (await (await fetch(TILES)).json()).tiles[0]; } catch { notice('Karte derzeit nicht verfügbar'); return; }
   layer = new SunLayer(map, tileUrl, { beforeId: firstLabel, onStatus, onTrees: () => { clearTimeout(state.treeTimer); state.treeTimer = setTimeout(refreshPlaces, 400); } });
   region = new RegionLayer(map, { beforeId: 'sunlayer' });
   live = new LiveProfiles(layer);
@@ -72,9 +80,8 @@ map.on('load', async () => {
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
   selectDay(0);
   loadClouds();
-  loadProfiles().then((pr) => { state.profiles = pr; if (pr) refreshPlaces(); });
   refreshPlaces();
-});
+}
 
 map.on('moveend', () => {
   const c = map.getCenter();
@@ -494,6 +501,10 @@ function profileMode() {
 
 /** Profile für den Ausschnitt laden bzw. berechnen. */
 function refreshProfiles() {
+  // Vorab berechnete Hamburger Profile nur laden, wenn der Ausschnitt Hamburg berührt
+  if (!state.profilesLoading && intersectsHamburg(map.getBounds())) {
+    state.profilesLoading = loadProfiles().then((pr) => { state.profiles = pr; if (pr) refreshPlaces(); });
+  }
   const keys = layer.visibleTiles();
   state.profileTiles = keys;
   if (keys.length > LIVE_MAX_LOOKUP) { state.profileProgress = null; renderPlaces(); return; }
@@ -956,7 +967,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v17',
+        app: 'sunseat-v19',
       };
       let ok = false;
       try {

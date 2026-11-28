@@ -5,6 +5,12 @@
 
 let loading = null;
 
+/** Gebiet der vorab berechneten Datei (data/horizons.json), ohne sie zu laden. */
+const HAMBURG = [9.83, 53.515, 10.16, 53.635];
+export function intersectsHamburg(b) {
+  return b.getEast() >= HAMBURG[0] && b.getWest() <= HAMBURG[2] && b.getNorth() >= HAMBURG[1] && b.getSouth() <= HAMBURG[3];
+}
+
 export function loadProfiles() {
   loading ||= fetch('data/horizons.json')
     .then((r) => (r.ok ? r.json() : null))

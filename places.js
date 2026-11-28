@@ -9,6 +9,17 @@ import { fetchLod2, Lod2Index } from './lod2.js';
 
 /* global opening_hours */
 
+// Öffnungszeiten-Bibliothek (groß) erst nachladen, damit sie den Kartenstart nicht bremst.
+// Öffnungszeiten gibt es nur aus Overpass, das ohnehin später antwortet.
+const hoursLib = new Promise((resolve) => {
+  if (typeof opening_hours !== 'undefined') return resolve();
+  const s = document.createElement('script');
+  s.src = 'vendor/opening_hours.min.js';
+  s.async = true;
+  s.onload = s.onerror = () => resolve();
+  document.head.appendChild(s);
+});
+
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
@@ -25,19 +36,28 @@ const tileBBox = (key) => {
   return { s: lat(y + 1), w: lon(x), n: lat(y), e: lon(x + 1) };
 };
 
-async function overpass(query) {
-  let last;
-  for (const url of OVERPASS) {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 15000);
-    try {
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query), signal: ctrl.signal,
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (!r.ok) throw new Error('Overpass ' + r.status);
-      return await r.json();
-    } catch (e) { last = e; } finally { clearTimeout(t); }
-  }
-  throw last;
+/** Overpass-Abfrage: erster Server sofort, der nächste nach 4 s ohne Antwort (oder sofort bei Fehler). */
+function overpass(query) {
+  const ctrls = [];
+  return new Promise((resolve, reject) => {
+    let failed = 0, started = 0, done = false, timer;
+    const start = () => {
+      if (done || started >= OVERPASS.length) return;
+      const url = OVERPASS[started++];
+      const ctrl = new AbortController();
+      ctrls.push(ctrl);
+      const t = setTimeout(() => ctrl.abort(), 15000);
+      clearTimeout(timer);
+      timer = setTimeout(start, 4000);
+      fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query), signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then((r) => { if (!r.ok) throw new Error('Overpass ' + r.status); return r.json(); })
+        .then((j) => { if (done) return; done = true; clearTimeout(timer); ctrls.forEach((c) => c !== ctrl && c.abort()); resolve(j); })
+        .catch((e) => { if (++failed === OVERPASS.length && !done) { done = true; clearTimeout(timer); reject(e); } else start(); })
+        .finally(() => clearTimeout(t));
+    };
+    start();
+  });
 }
 
 function parseHours(value, lat, lon) {
@@ -165,11 +185,12 @@ export class Places {
     for (const k of missing) this.tiles.set(k, new Promise((res) => resolvers.set(k, res)));
     (async () => {
       const need = [];
-      for (const k of missing) {
-        const cached = await cacheGet('osm2:' + k, OSM_MAX_AGE);
-        if (cached) resolvers.get(k)(cached.map((el) => toPlace(el) || toSeatArea(el)).filter(Boolean));
+      const cached = await Promise.all(missing.map((k) => cacheGet('osm2:' + k, OSM_MAX_AGE)));
+      await hoursLib;
+      missing.forEach((k, i) => {
+        if (cached[i]) resolvers.get(k)(cached[i].map((el) => toPlace(el) || toSeatArea(el)).filter(Boolean));
         else need.push(k);
-      }
+      });
       if (!need.length) return;
       let s = 90, w = 180, n = -90, e = -180;
       for (const k of need) {
@@ -181,6 +202,7 @@ export class Places {
         const bb = `${s},${w},${n},${e}`;
         const j = await overpass(`[out:json][timeout:40];nwr["amenity"~"^(cafe|bar|pub|biergarten)$"]["name"](${bb});out center tags;nwr["leisure"="outdoor_seating"](${bb});out geom tags;`);
         elements = j.elements;
+        await hoursLib;
       } catch { /* nicht erreichbar */ }
       for (const k of need) {
         if (!elements) {
