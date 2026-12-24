@@ -259,15 +259,24 @@ function weatherAt(t) {
   if (!cur && !sum) return null;
   const cloud = cur?.cloud ?? sum?.cloud;
   const sunMin = sum?.sunMin ?? cur?.sunMin;
-  // Bewölkt: weniger als 15 Minuten Sonnenschein in dieser Stunde (ersatzweise ab 85 % Bewölkung)
-  const cloudy = sunMin != null ? sunMin < 15 : cloud >= 85;
-  return { cloud, sunMin, cloudy };
+  // Sonnenschein im Verhältnis zur möglichen Sonnenzeit dieser Stunde (bei Sonnenauf- und -untergang weniger als 60 min)
+  const h0 = new Date(t); h0.setMinutes(0, 0, 0);
+  const h1 = h0.getTime() + 3600e3;
+  const at = state.cloudsAt || { lat: 0, lng: 0 };
+  const st = SunCalc.getTimes(h0, at.lat, at.lng);
+  let possible;
+  if (isNaN(st.sunrise) || isNaN(st.sunset)) possible = SunCalc.getPosition(new Date(h0.getTime() + 1800e3), at.lat, at.lng).altitude > 0 ? 60 : 0; // Polartag/-nacht
+  else possible = Math.max(0, Math.min(h1, st.sunset.getTime()) - Math.max(h0.getTime(), st.sunrise.getTime())) / 60000;
+  const share = sunMin != null && possible >= 5 ? Math.min(1, sunMin / possible) : null;
+  // Bedeckt: weniger als ein Viertel der möglichen Sonnenzeit (ersatzweise ab 85 % Bewölkung)
+  const cloudy = share != null ? share < 0.25 : cloud >= 85;
+  const label = possible < 5 ? '' : cloudy ? 'Bedeckt' : share != null ? (share >= 0.75 ? 'Sonnig' : 'Teils bewölkt') : cloud < 30 ? 'Sonnig' : 'Teils bewölkt';
+  return { cloud, sunMin, cloudy, label };
 }
 
 /** Hinweis bei bedecktem Himmel, mit der gewählten Uhrzeit. */
 function cloudNote(t) {
-  const w = weatherAt(t);
-  return `Vorhersage für ${uhr(t)}: bedeckt${w ? ` (Bewölkung ${Math.round(w.cloud)} %)` : ''}. Sonne ist unwahrscheinlich.`;
+  return `Vorhersage für ${uhr(t)}: bedeckt. Sonne ist unwahrscheinlich.`;
 }
 
 function renderCloud(t) {
@@ -276,7 +285,7 @@ function renderCloud(t) {
   layer?.setCloudy(state.cloudy);
   // Länger ohne Verbindung (Vorhersage älter als 30 Minuten): Stand der Vorhersage nennen
   const old = state.cloudsFrom && Date.now() - state.cloudsFrom > 30 * 60000 ? `, Vorhersage von ${uhr(new Date(state.cloudsFrom))}` : '';
-  $('cloud').textContent = !w ? '' : `Bewölkung ${Math.round(w.cloud)} %${w.cloudy ? ', bedeckt' : ''}${old}`;
+  $('cloud').textContent = w?.label ? w.label + old : '';
   $('cloud').classList.toggle('cloudy', state.cloudy);
 }
 
@@ -858,7 +867,7 @@ async function openNearby() {
   }
   const wx = weatherAt(now);
   if (wx?.cloudy) {
-    status(`Keine Einträge: Vorhersage für ${uhr(now)} ist bedeckt (Bewölkung ${Math.round(wx.cloud)} %).`);
+    status(`Keine Einträge: Vorhersage für ${uhr(now)} ist bedeckt.`);
     return;
   }
 
