@@ -36,7 +36,7 @@ const store = {
 const state = {
   dayOffset: 0, steps: [], suns: [], idx: 0, dayKey: '',
   clouds: null, cloudsAt: null,
-  filters: { open: false, sun: false, cafe: false, bar: false, bench: false, ...store.get('filters3', {}) },
+  filters: { open: false, cafe: false, bar: false, bench: false, ...store.get('filters3', {}) },
   places: [], source: 'osm', rows: [], selected: null, placesKey: '',
   detent: 'medium',
   reported: new Map(),   // Ort -> letzte Meldung in dieser Sitzung (nur im Speicher)
@@ -439,7 +439,6 @@ function passes(p, inf, i) {
   // Ausdrücklich ohne Außenplätze: kein Sonnenplatz
   if (!p.bench && p.seating === false) return false;
   if (!p.bench && f.open && inf.open[i] !== 1) return false;
-  if (f.sun && !(inf.sun[i] >= SUNNY)) return false;
   return true;
 }
 
@@ -1020,7 +1019,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v26',
+        app: 'sunseat-v27',
       };
       let ok = false;
       try {
