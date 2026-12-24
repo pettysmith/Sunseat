@@ -239,7 +239,7 @@ async function loadClouds() {
   const c = map.getCenter();
   state.cloudsAt = { lat: c.lat, lng: c.lng };
   try {
-    const u = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(3)}&longitude=${c.lng.toFixed(3)}&hourly=cloud_cover,sunshine_duration&timezone=auto&forecast_days=7`;
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(3)}&longitude=${c.lng.toFixed(3)}&hourly=cloud_cover,sunshine_duration&minutely_15=sunshine_duration&timezone=auto&forecast_days=7`;
     const j = await (await fetch(u)).json();
     // Nur gespeicherte Antworten (offline) tragen die Abrufzeit
     state.cloudsFrom = j.sunseatFetchedAt || null;
@@ -248,6 +248,9 @@ async function loadClouds() {
       cloud: j.hourly.cloud_cover?.[i],
       sunMin: j.hourly.sunshine_duration?.[i] != null ? j.hourly.sunshine_duration[i] / 60 : null,
     }]));
+    // Viertelstunden (Mitteleuropa: Wettermodell des DWD, 2 km, etwa 2 Tage); sonst nur Stunden
+    const m = j.minutely_15;
+    state.quarters = m?.time ? new Map(m.time.map((t, i) => [t.slice(0, 16), m.sunshine_duration?.[i]]).filter(([, v]) => v != null).map(([k, v]) => [k, v / 60])) : null;
   } catch { state.clouds = null; }
   if (state.steps.length) { updateSun(); renderPlaces(); }
 }
@@ -256,6 +259,15 @@ const hourKey = (d) => {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}`;
 };
+const quarterKey = (d) => `${hourKey(d)}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** Minuten, in denen die Sonne zwischen a und b über dem Horizont steht (am Ort der Vorhersage). */
+function possibleMinutes(a, b) {
+  const at = state.cloudsAt || { lat: 0, lng: 0 };
+  const st = SunCalc.getTimes(new Date((a + b) / 2), at.lat, at.lng);
+  if (isNaN(st.sunrise) || isNaN(st.sunset)) return SunCalc.getPosition(new Date((a + b) / 2), at.lat, at.lng).altitude > 0 ? (b - a) / 60000 : 0; // Polartag/-nacht
+  return Math.max(0, Math.min(b, st.sunset.getTime()) - Math.max(a, st.sunrise.getTime())) / 60000;
+}
 
 /** Wetter zur Zeit t. Sonnenscheindauer ist bei Open-Meteo die Summe der vorangehenden Stunde. */
 function weatherAt(t) {
@@ -266,15 +278,22 @@ function weatherAt(t) {
   if (!cur && !sum) return null;
   const cloud = cur?.cloud ?? sum?.cloud;
   const sunMin = sum?.sunMin ?? cur?.sunMin;
-  // Sonnenschein im Verhältnis zur möglichen Sonnenzeit dieser Stunde (bei Sonnenauf- und -untergang weniger als 60 min)
+  // Sonnenschein im Verhältnis zur möglichen Sonnenzeit (bei Sonnenauf- und -untergang kürzer).
+  // Viertelstunde, wenn vorhanden (Wert gilt für die vorangehenden 15 Minuten), sonst die Stunde.
+  const q0 = new Date(t); q0.setMinutes(Math.floor(q0.getMinutes() / 15) * 15, 0, 0);
+  const q1 = q0.getTime() + 900e3;
+  const sunQ = state.quarters?.get(quarterKey(new Date(q1)));
   const h0 = new Date(t); h0.setMinutes(0, 0, 0);
-  const h1 = h0.getTime() + 3600e3;
-  const at = state.cloudsAt || { lat: 0, lng: 0 };
-  const st = SunCalc.getTimes(h0, at.lat, at.lng);
-  let possible;
-  if (isNaN(st.sunrise) || isNaN(st.sunset)) possible = SunCalc.getPosition(new Date(h0.getTime() + 1800e3), at.lat, at.lng).altitude > 0 ? 60 : 0; // Polartag/-nacht
-  else possible = Math.max(0, Math.min(h1, st.sunset.getTime()) - Math.max(h0.getTime(), st.sunrise.getTime())) / 60000;
-  const share = sunMin != null && possible >= 5 ? Math.min(1, sunMin / possible) : null;
+  let possible, share = null;
+  if (sunQ != null) {
+    possible = possibleMinutes(q0.getTime(), q1);
+    if (possible >= 3) share = Math.min(1, sunQ / possible);
+    else possible = possibleMinutes(h0.getTime(), h0.getTime() + 3600e3); // Viertelstunde fast ohne Sonne: Stunde nehmen
+  }
+  if (share == null) {
+    possible = possibleMinutes(h0.getTime(), h0.getTime() + 3600e3);
+    if (sunMin != null && possible >= 5) share = Math.min(1, sunMin / possible);
+  }
   // Bedeckt: weniger als ein Viertel der möglichen Sonnenzeit (ersatzweise ab 85 % Bewölkung)
   const cloudy = share != null ? share < 0.25 : cloud >= 85;
   const label = possible < 5 ? '' : cloudy ? 'Bedeckt' : share != null ? (share >= 0.75 ? 'Sonnig' : 'Teils bewölkt') : cloud < 30 ? 'Sonnig' : 'Teils bewölkt';
@@ -1034,7 +1053,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v32',
+        app: 'sunseat-v33',
       };
       let ok = false;
       try {

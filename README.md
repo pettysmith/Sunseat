@@ -101,7 +101,8 @@ Der Filter „Bänke“ blendet Bänke ein (`amenity=bench` aus OpenStreetMap, �
 
 ## Gelände und Wetter
 
-- **Hügel und Berge:** Aus weltweiten Höhendaten (AWS Terrain Tiles, Zoomstufe 10, `terrain.js`) berechnet die App je Zelle von etwa 500 m einen Geländehorizont in 36 Richtungen (300 m bis 20 km, mit Erdkrümmung). Steht die Sonne darunter, ist der Platz im Schatten; auf der Karte liegt dann der ganze Ausschnitt im Schatten. Höhendaten 90 Tage zwischengespeichert.
+- **Hügel und Berge:** Aus weltweiten Höhendaten (AWS Terrain Tiles, `terrain.js`; bis 2 km Zoomstufe 12 mit etwa 25–40 m je Pixel, darüber Zoomstufe 10) berechnet die App je Zelle von etwa 200 m einen Geländehorizont in 36 Richtungen (300 m bis 20 km, mit Erdkrümmung). Steht die Sonne darunter, ist der Platz im Schatten; auf der Karte liegt dann der ganze Ausschnitt im Schatten. Höhendaten 90 Tage zwischengespeichert.
+- **Wetter in Viertelstunden:** Wo Open-Meteo 15-Minuten-Werte liefert (Mitteleuropa, Wettermodell des DWD, etwa 2 Tage), gilt die Viertelstunde, sonst die Stunde.
 - **Wetter im Tagesverlauf:** Stunden, die laut Vorhersage bedeckt sind, zählen nicht als Sonne. Der Balken zeigt sie grau, der Text lautet dann z. B. „Bedeckt. Bei klarem Himmel Sonne bis 14:50 Uhr“, die Tagessumme zählt nur Stunden mit Aussicht auf Sonne.
 
 ## Wie gerechnet wird

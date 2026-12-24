@@ -1,9 +1,10 @@
 // Sunseat – Geländehorizont: Hügel und Berge, die die tief stehende Sonne verdecken.
-// Höhendaten: AWS Terrain Tiles (Terrarium-PNG, weltweit, Zoomstufe 10 ≈ 100–150 m je Pixel).
-// Pro Zelle (~500 m) wird einmal ein Horizont in 36 Himmelsrichtungen berechnet: höchster
-// Geländewinkel zwischen 300 m und 20 km Entfernung, mit Erdkrümmung. Näheres verdecken Gebäude.
+// Höhendaten: AWS Terrain Tiles (Terrarium-PNG, weltweit). Bis 2 km Zoomstufe 12 (≈ 25–40 m je Pixel),
+// darüber Zoomstufe 10 (≈ 100–150 m). Pro Zelle (~200 m) wird einmal ein Horizont in 36 Himmelsrichtungen
+// berechnet: höchster Geländewinkel zwischen 300 m und 20 km Entfernung, mit Erdkrümmung.
+// Näheres verdecken Gebäude.
 
-const Z = 10, BINS = 36, CELL = 0.005, NEAR = 300, FAR = 20000, EYE = 1.5;
+const Z = 10, ZN = 12, NEAR_FINE = 2000, BINS = 36, CELL = 0.002, NEAR = 300, FAR = 20000, EYE = 1.5;
 const URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const R = 6371000, REFRACT = 0.13; // Erdradius, Lichtbrechung (übliche Näherung)
 
@@ -11,11 +12,11 @@ const lon2x = (lon) => (lon + 180) / 360;
 const lat2y = (lat) => { const s = Math.sin((lat * Math.PI) / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
 
 /**
- * Horizont (Grad je Fächer) aus einer Höhenabfrage elev(lat, lon) → Meter oder null.
+ * Horizont (Grad je Fächer) aus einer Höhenabfrage elev(lat, lon, entfernung) → Meter oder null.
  * Reine Rechnung, für Tests ohne Browser nutzbar.
  */
 export function computeHorizon(elev, lat, lon) {
-  const h0 = elev(lat, lon);
+  const h0 = elev(lat, lon, 0);
   const out = new Float32Array(BINS);
   if (h0 == null) return out;
   const eye = h0 + EYE;
@@ -26,7 +27,7 @@ export function computeHorizon(elev, lat, lon) {
       const az = ((b + 0.5) * (360 / BINS) + off) * (Math.PI / 180);
       const dx = Math.sin(az), dy = Math.cos(az);
       for (let d = NEAR; d <= FAR; d *= 1.04) {
-        const h = elev(lat + (dy * d) / mLat, lon + (dx * d) / mLon);
+        const h = elev(lat + (dy * d) / mLat, lon + (dx * d) / mLon, d);
         if (h == null) continue;
         const drop = ((d * d) / (2 * R)) * (1 - REFRACT);
         const ang = (Math.atan2(h - drop - eye, d) * 180) / Math.PI;
@@ -71,22 +72,25 @@ export class Terrain {
     const [cell, rest] = k.split(':');
     const [a, b] = rest.split(',').map(Number);
     const lat = a * +cell, lon = b * +cell;
-    // Kacheln im Umkreis laden
-    const n = 2 ** Z;
-    const dLat = FAR / 111320, dLon = FAR / (111320 * Math.cos((lat * Math.PI) / 180));
-    const keys = [];
-    for (let x = Math.floor(lon2x(lon - dLon) * n); x <= Math.floor(lon2x(lon + dLon) * n); x++)
-      for (let y = Math.floor(lat2y(lat + dLat) * n); y <= Math.floor(lat2y(lat - dLat) * n); y++) keys.push(`${x}/${y}`);
+    // Kacheln im Umkreis laden: grob bis 20 km, fein bis 2 km
+    const keysFor = (z, dist) => {
+      const n = 2 ** z, dLat = dist / 111320, dLon = dist / (111320 * Math.cos((lat * Math.PI) / 180)), keys = [];
+      for (let x = Math.floor(lon2x(lon - dLon) * n); x <= Math.floor(lon2x(lon + dLon) * n); x++)
+        for (let y = Math.floor(lat2y(lat + dLat) * n); y <= Math.floor(lat2y(lat - dLat) * n); y++) keys.push(`${z}/${x}/${y}`);
+      return keys;
+    };
+    const keys = [...keysFor(Z, FAR), ...keysFor(ZN, NEAR_FINE)];
     const data = new Map();
     await Promise.all(keys.map(async (key) => data.set(key, await this._tile(key))));
     if ([...data.values()].every((v) => !v)) throw new Error('keine Höhendaten');
-    const elev = (la, lo) => {
-      const fx = lon2x(lo) * n, fy = lat2y(la) * n;
-      const t = data.get(`${Math.floor(fx)}/${Math.floor(fy)}`);
+    const sample = (z, la, lo) => {
+      const n = 2 ** z, fx = lon2x(lo) * n, fy = lat2y(la) * n;
+      const t = data.get(`${z}/${Math.floor(fx)}/${Math.floor(fy)}`);
       if (!t) return null;
       const px = Math.min(255, Math.floor((fx - Math.floor(fx)) * 256)), py = Math.min(255, Math.floor((fy - Math.floor(fy)) * 256));
       return t[py * 256 + px];
     };
+    const elev = (la, lo, d) => (d <= NEAR_FINE ? sample(ZN, la, lo) ?? sample(Z, la, lo) : sample(Z, la, lo));
     this.cells.set(k, computeHorizon(elev, lat, lon));
     this.version++;
     clearTimeout(this._t);
@@ -96,8 +100,8 @@ export class Terrain {
   _tile(key) {
     if (!this.tiles.has(key)) {
       const p = (async () => {
-        const [x, y] = key.split('/');
-        const r = await fetch(URL.replace('{z}', Z).replace('{x}', x).replace('{y}', y));
+        const [z, x, y] = key.split('/');
+        const r = await fetch(URL.replace('{z}', z).replace('{x}', x).replace('{y}', y));
         if (!r.ok) return null;
         const img = await createImageBitmap(await r.blob());
         const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
