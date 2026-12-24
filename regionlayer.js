@@ -103,6 +103,7 @@ export class RegionLayer {
     const d = this.date;
     const next = new Date(d); next.setUTCMinutes(0, 0, 0); next.setUTCHours(next.getUTCHours() + 1);
     const keyNext = utcKey(next);
+    const hour0 = next.getTime() - 3600e3;
     const useWeather = z >= WEATHER_MIN_ZOOM;
     for (let j = 0; j < H; j++) {
       const lat = y2lat(y0 + ((y1 - y0) * (j + 0.5)) / H);
@@ -113,7 +114,13 @@ export class RegionLayer {
         if (alt < -6) { r = 18; gg = 24; bb = 46; a = 0.42; }                  // Nacht
         else if (alt < 0) { const t = (alt + 6) / 6; r = 18; gg = 24; bb = 46; a = 0.42 - t * 0.22; } // Dämmerung
         else {
-          const sh = useWeather ? this._sunshine(lat, lon, keyNext) : null;
+          let sh = useWeather ? this._sunshine(lat, lon, keyNext) : null;
+          // Bei tiefer Sonne (Stunde mit Auf- oder Untergang) nur am möglichen Anteil der Stunde messen
+          if (sh != null && alt < 15) {
+            let up = 0;
+            for (let q = 0; q < 4; q++) if (SunCalc.getPosition(new Date(hour0 + (q + 0.5) * 900e3), lat, lon).altitude > 0) up++;
+            sh = up ? Math.min(1, sh / (up / 4)) : sh;
+          }
           if (sh == null) { r = 0; gg = 0; bb = 0; a = 0; }                    // Tag, Wetter unbekannt: neutral
           else { // Sonne warm, Wolken grau
             r = Math.round(120 + 135 * sh); gg = Math.round(126 + 44 * sh); bb = Math.round(138 - 108 * sh); a = 0.18 + 0.12 * sh;

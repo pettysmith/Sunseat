@@ -280,10 +280,6 @@ function weatherAt(t) {
   return { cloud, sunMin, cloudy, label };
 }
 
-/** Hinweis bei bedecktem Himmel, mit der gewählten Uhrzeit. */
-function cloudNote(t) {
-  return `Vorhersage für ${uhr(t)}: bedeckt. Sonne ist unwahrscheinlich.`;
-}
 
 function renderCloud(t) {
   const w = weatherAt(t);
@@ -442,7 +438,9 @@ function sunText(sun, i, steps = state.steps, sunset = state.sunset) {
 
 function openText(p, t, code) {
   if (!p.oh) return { cls: '', text: state.source === 'tiles' ? '' : 'Öffnungszeiten unbekannt' };
-  if (p.oh === 'invalid' || code === 2) return { cls: '', text: 'Öffnungszeiten unbekannt' };
+  if (p.oh === 'invalid') return { cls: '', text: 'Öffnungszeiten unbekannt' };
+  if (code === 3) return { cls: 'is-open', text: 'Geöffnet, Schluss nicht eingetragen' }; // z. B. „12:00+“
+  if (code === 2) return { cls: '', text: 'Öffnungszeiten unbekannt' };
   let next = null;
   try { next = p.oh.getNextChange(t); } catch { /* egal */ }
   const when = (n) => {
@@ -461,7 +459,7 @@ function passes(p, inf, i) {
   // Bänke haben keine Öffnungszeiten und sind selbst der Sitzplatz
   // Ausdrücklich ohne Außenplätze: kein Sonnenplatz
   if (!p.bench && p.seating === false) return false;
-  if (!p.bench && f.open && inf.open[i] !== 1) return false;
+  if (!p.bench && f.open && inf.open[i] !== 1 && inf.open[i] !== 3) return false;
   return true;
 }
 
@@ -524,7 +522,7 @@ function renderPlaces() {
   const bench = kinds.length === 1 && kinds[0] === 'bench';
   const word = (n) => (bench ? (n === 1 ? 'Bank' : 'Bänke') : n === 1 ? 'Ort' : 'Orte');
   if (overview) {
-    $('listTitle').textContent = rows.length ? `${rows.length} ${word(rows.length)} in der Sonne` : 'Keine Orte in der Sonne';
+    $('listTitle').textContent = rows.length ? `${rows.length} ${word(rows.length)} ${state.cloudy ? 'mit Sonne bei klarem Himmel' : 'in der Sonne'}` : 'Keine Orte in der Sonne';
     $('listMeta').textContent = 'im Kartenausschnitt';
   } else {
     $('listTitle').textContent = !zoomOk ? (bench ? 'Bänke' : 'Orte') : rows.length ? `${rows.length} ${word(rows.length)} im Kartenausschnitt` : `Keine ${bench ? 'Bänke' : 'Orte'}`;
@@ -539,7 +537,6 @@ function renderPlaces() {
   }
   if (state.filters.bench && state.benchError) note('Bänke lassen sich gerade nicht laden.');
   if (overview) note(state.filters.bench ? 'Alle Orte und Bänke erscheinen beim Heranzoomen.' : 'Alle Orte erscheinen beim Heranzoomen.');
-  if (state.cloudy) note(cloudNote(t));
   if (state.source === 'tiles') note(state.fullDone ? 'Öffnungszeiten lassen sich gerade nicht laden.' : 'Öffnungszeiten werden geladen.');
   if (state.filters.open && unknownHours) note(`${unknownHours} ${unknownHours === 1 ? 'Ort' : 'Orte'} ohne Öffnungszeiten ausgeblendet.`);
   if (!rows.length) { note(`Keine ${bench ? 'Bänke' : 'Orte'} für die gewählten Filter.`); return; }
@@ -630,7 +627,7 @@ function renderProfiles() {
     })),
   });
   if (state.selected) return;
-  $('listTitle').textContent = sunny.length ? `${sunny.length} ${sunny.length === 1 ? 'Ort' : 'Orte'} in der Sonne` : 'Keine Orte in der Sonne';
+  $('listTitle').textContent = sunny.length ? `${sunny.length} ${sunny.length === 1 ? 'Ort' : 'Orte'} ${state.cloudy ? 'mit Sonne bei klarem Himmel' : 'in der Sonne'}` : 'Keine Orte in der Sonne';
   $('listMeta').textContent = 'im Kartenausschnitt';
   const ul = $('list');
   ul.replaceChildren();
@@ -639,7 +636,6 @@ function renderProfiles() {
   if (f.bench) note('Bänke erscheinen beim Heranzoomen.');
   if ((state.profileTiles?.length || 0) > LIVE_MAX_LOOKUP) note('Orte erscheinen beim Heranzoomen.');
   else if (pg && pg.done < pg.total) note(pg.compute ? `Sonne wird berechnet: ${Math.round((pg.done / pg.total) * 100)} %.` : 'Weitere Orte erscheinen beim Heranzoomen.');
-  if (state.cloudy) note(cloudNote(state.steps[i]));
   if (sun.altDeg <= 0.5) { note(`Um ${uhr(state.steps[i])} steht die Sonne unter dem Horizont.`); return; }
   for (const pl of sunny.slice(0, MAX_LIST)) {
     const tl = timeline(pl, state.suns, 36).map((v, k) => (v > 0 && terrain.blocked(pl.lat, pl.lon, state.suns[k], cell) ? 0 : v));
@@ -769,7 +765,7 @@ function renderDetail() {
       <h3>Öffnungszeiten</h3>
       ${o.text ? `<div class="status-line ${o.cls}">${o.text}</div>` : ''}
       ${week ? `<ul class="kv">${week.map((r) => `<li class="${r.today ? 'today' : ''}"><span>${r.day}</span><span class="v">${r.text}</span></li>`).join('')}</ul>`
-        : `<p class="note">${state.source === 'tiles' ? 'Lassen sich gerade nicht laden.' : 'Keine Angabe in OpenStreetMap.'}</p>`}
+        : `<p class="note">${state.source === 'tiles' ? 'Lassen sich gerade nicht laden.' : 'Keine Öffnungszeiten eingetragen.'}</p>`}
     </section>`}
 
 `;
@@ -787,11 +783,10 @@ function seatNote(p, inf) {
 
 /** Womit gerechnet wurde (Gebäudedaten). */
 function preciseNote(p, inf) {
-  if (inf.precise) return 'Gebäude aus dem 3D-Stadtmodell Hamburg.';
+  const parts = [inf.precise ? 'Gebäude (3D-Stadtmodell)' : 'Gebäude', inHamburgBox(p) && 'Straßenbäume', 'Gelände', state.clouds && 'Wetter'].filter(Boolean);
   const st = state.preciseStatus;
-  if (st?.id === p.id && st.status === 'loading') return 'Gebäudehöhen aus OpenStreetMap; 3D-Stadtmodell wird geladen.';
-  if (st?.id === p.id && st.status === 'error') return 'Gebäudehöhen aus OpenStreetMap; 3D-Stadtmodell ließ sich nicht laden.';
-  return 'Gebäudehöhen aus OpenStreetMap.';
+  const loading = !inf.precise && st?.id === p.id && st.status === 'loading' ? ' Genaueres 3D-Stadtmodell wird geladen.' : '';
+  return `Berücksichtigt: ${parts.slice(0, -1).join(', ')} und ${parts.at(-1)}.${loading}`;
 }
 
 /* ================= Panel ================= */
@@ -888,12 +883,12 @@ async function openNearby() {
   // Sonne überhaupt da?
   const times = SunCalc.getTimes(now, origin.lat, origin.lon);
   if (now < times.sunrise || now > times.sunset) {
-    status(now > times.sunset ? `Keine Einträge: Sonnenuntergang war um ${uhr(times.sunset)}.` : `Keine Einträge: Sonnenaufgang ist um ${uhr(times.sunrise)}.`);
+    status(now > times.sunset ? `Die Sonne ist um ${uhr(times.sunset)} untergegangen.` : `Die Sonne geht um ${uhr(times.sunrise)} auf.`);
     return;
   }
   const wx = weatherAt(now);
   if (wx?.cloudy) {
-    status(`Keine Einträge: Vorhersage für ${uhr(now)} ist bedeckt.`);
+    status(`Für ${uhr(now)} ist bedeckter Himmel vorhergesagt.`);
     return;
   }
 
@@ -932,7 +927,7 @@ async function openNearby() {
   }
   if (run !== nearRun) return;
   if (!hits.length) {
-    status(`Keine Einträge: Um ${uhr(now)} liegt im Umkreis kein geöffnetes Café und keine Bar in der Sonne.`);
+    status(`Um ${uhr(now)} ist im Umkreis von 2 km kein geöffnetes Café und keine Bar in der Sonne.`);
     return;
   }
   status('');
@@ -1044,7 +1039,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v28',
+        app: 'sunseat-v29',
       };
       let ok = false;
       try {

@@ -408,7 +408,7 @@ export function preciseTimeline(places, place, ctx, dayKey, suns) {
   return sun;
 }
 
-/** Öffnungsstatus je Zeitschritt: 1 offen, 0 geschlossen, 2 unbekannt. */
+/** Öffnungsstatus je Zeitschritt: 1 offen, 3 offen ohne eingetragenen Schluss, 0 geschlossen, 2 unbekannt. */
 export function openTimeline(place, steps) {
   const out = new Uint8Array(steps.length).fill(2);
   if (!place.oh || place.oh === 'invalid' || !steps.length) return out;
@@ -417,7 +417,7 @@ export function openTimeline(place, steps) {
     const to = new Date(from); to.setDate(to.getDate() + 1);
     out.fill(0);
     for (const [a, b, unknown] of place.oh.getOpenIntervals(from, to)) {
-      steps.forEach((t, i) => { if (t >= a && t < b) out[i] = unknown ? 2 : 1; });
+      steps.forEach((t, i) => { if (t >= a && t < b) out[i] = unknown ? 3 : 1; });
     }
   } catch { out.fill(2); }
   return out;
@@ -442,7 +442,7 @@ export function weekHours(place, ref = new Date()) {
     let text;
     try {
       const iv = place.oh.getOpenIntervals(a, b);
-      text = iv.length ? iv.map(([s, e]) => `${f(s)}–${e - b === 0 ? '24:00' : f(e)}`).join(', ') : 'geschlossen';
+      text = iv.length ? iv.map(([s, e, unknown]) => (unknown ? `ab ${f(s)}` : `${f(s)}–${e - b === 0 ? '24:00' : f(e)}`)).join(', ') : 'geschlossen';
     } catch { text = '–'; }
     rows.push({ day: names[a.getDay()], text, today: a.toDateString() === ref.toDateString() });
   }

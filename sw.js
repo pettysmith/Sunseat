@@ -4,7 +4,7 @@
 // - Hamburger Daten (Baumkataster, 3D-Stadtmodell): Cache zuerst, 30 Tage
 // - Höhendaten (Gelände): Cache zuerst, 90 Tage
 // - Wetter (Open-Meteo): Netz zuerst, bei Fehler bis 3 Stunden alt aus dem Cache
-const VERSION = 'sunseat-v28';
+const VERSION = 'sunseat-v29';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'shadow.js', 'sunlayer.js', 'places.js', 'trees.js', 'lod2.js', 'db.js', 'config.js', 'profiles.js', 'liveprofiles.js', 'regionlayer.js', 'terrain.js',
   'manifest.webmanifest', 'vendor/suncalc.js', 'vendor/opening_hours.min.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',

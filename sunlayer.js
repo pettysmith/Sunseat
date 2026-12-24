@@ -13,7 +13,7 @@ const OVERSCAN = 0.25;        // Rand um den sichtbaren Ausschnitt (je Seite)
 
 const COLORS = {
   sun: 'rgba(255, 166, 20, 0.40)',
-  sunCloudy: 'rgba(255, 166, 20, 0.14)',
+  sunCloudy: 'rgba(150, 156, 166, 0.30)', // wie „Bedeckt“ in der Legende
   dimSolid: 'rgb(22, 27, 38)',
   dimAlpha: 0.17,
   night: 'rgba(22, 27, 38, 0.30)',

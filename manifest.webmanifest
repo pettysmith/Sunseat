@@ -1,7 +1,7 @@
 {
-  "name": "Sunseat – Sonne für Cafés und Bars",
+  "name": "Sunseat – Sonne für Cafés, Bars und Bänke",
   "short_name": "Sunseat",
-  "description": "Sonnen-Karte mit Cafés und Bars: wo fällt gerade Sonne auf die Tische?",
+  "description": "Sonnen-Karte für Cafés, Bars und Bänke: wo scheint gerade die Sonne auf die Plätze?",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
