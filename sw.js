@@ -3,7 +3,7 @@
 // - Kartenkacheln, Schriften, Kartenstil (OpenFreeMap): Cache zuerst, 7 Tage
 // - Hamburger Daten (Baumkataster, 3D-Stadtmodell): Cache zuerst, 30 Tage
 // - Wetter (Open-Meteo): Netz zuerst, bei Fehler bis 3 Stunden alt aus dem Cache
-const VERSION = 'sunseat-v22';
+const VERSION = 'sunseat-v23';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'shadow.js', 'sunlayer.js', 'places.js', 'trees.js', 'lod2.js', 'db.js', 'config.js', 'profiles.js', 'liveprofiles.js', 'regionlayer.js',
   'manifest.webmanifest', 'vendor/suncalc.js', 'vendor/opening_hours.min.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',
@@ -50,6 +50,8 @@ async function handle(rule, req) {
   try {
     const res = await fetch(req);
     if (res.ok) store(rule.cache, req, res.clone(), rule.max).catch(() => {});
+    // Fehlerantwort (z. B. Limit erreicht): gespeicherte Antwort nehmen, wenn noch gültig
+    else if (hit && (rule.strategy === 'cache' || fresh(hit, rule.maxAge))) return hit;
     return res;
   } catch (err) {
     if (hit && (rule.strategy === 'cache' || fresh(hit, rule.maxAge))) return hit;
