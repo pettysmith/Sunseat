@@ -26,7 +26,7 @@ const OVERPASS = [
 ];
 export const SUNNY = 0.6; // Anteil der Sitzpunkte in der Sonne, ab dem „Sonne“ gilt
 export const KIND_LABEL = { cafe: 'Café', bar: 'Bar' };
-const SUB_LABEL = { cafe: 'Café', bar: 'Bar', pub: 'Kneipe', biergarten: 'Biergarten' };
+const SUB_LABEL = { cafe: 'Café', bar: 'Bar', pub: 'Kneipe', biergarten: 'Biergarten', bench: 'Bank' };
 
 const n2 = 2 ** 14;
 const tileBBox = (key) => {
@@ -91,7 +91,7 @@ function toSeatArea(el) {
 
 function toPlace(el) {
   const t = el.tags || {};
-  if (!t.amenity) return null;
+  if (!/^(cafe|bar|pub|biergarten)$/.test(t.amenity || '')) return null;
   const [lat, lon] = elCenter(el);
   if (lat == null) return null;
   const sub = t.amenity;
@@ -102,9 +102,26 @@ function toPlace(el) {
   };
 }
 
-/** Sitzpunkte: im eingetragenen Außenbereich, sonst 3 m vor der nächsten Fassade geschätzt. */
+/** Bank (amenity=bench): Sitzplatz ist die Bank selbst. */
+function toBench(el) {
+  const t = el.tags || {};
+  if (t.amenity !== 'bench') return null;
+  const [lat, lon] = elCenter(el);
+  if (lat == null) return null;
+  return {
+    id: el.type[0] + el.id, osm: `${el.type}/${el.id}`, name: 'Bank', kind: 'bench', sub: 'bench',
+    lat, lon, tags: t, oh: null, seating: true, source: 'osm', bench: true,
+    backrest: t.backrest === 'yes' ? true : t.backrest === 'no' ? false : null,
+  };
+}
+
+/** Sitzpunkte: Bank selbst, im eingetragenen Außenbereich, sonst 3 m vor der nächsten Fassade geschätzt. */
 function seatGeometry(places, index, place) {
   const proj = places.sl.proj;
+  if (place.bench) {
+    const [x, y] = proj.toXY(place.lat, place.lon);
+    return { samples: [[x, y]], facadeDeg: null, mode: 'bench' };
+  }
   if (place.seatArea) {
     const a = place.seatArea;
     const rings = a.rings.map((r) => r.map(([la, lo]) => proj.toXY(la, lo)));
@@ -145,6 +162,7 @@ export class Places {
     this.sl = sunLayer;
     this.tiles = new Map();     // Kachel -> Promise<Ort[] | null> (Overpass)
     this.fastTiles = new Map(); // Kachel -> Promise<Ort[]> (Kartenkacheln)
+    this.benchTiles = new Map(); // Kachel -> Promise<Bank[] | null> (Overpass)
     this.index = null;         // { key, index }
     this.cache = new Map();    // place.id -> { indexKey, samples, days: Map }
   }
@@ -163,6 +181,38 @@ export class Places {
       return attachSeatAreas(dedupe(all.filter((x) => !x.area)), all.filter((x) => x.area));
     });
     return { fast, full };
+  }
+
+  /** Bänke in den Kacheln (nur aus OpenStreetMap über Overpass); null, wenn nicht erreichbar. */
+  benchesIn(keys) {
+    const missing = keys.filter((k) => !this.benchTiles.has(k));
+    if (missing.length) {
+      const resolvers = new Map();
+      for (const k of missing) this.benchTiles.set(k, new Promise((res) => resolvers.set(k, res)));
+      (async () => {
+        const cached = await Promise.all(missing.map((k) => cacheGet('bench1:' + k, OSM_MAX_AGE)));
+        const need = missing.filter((k, i) => {
+          if (cached[i]) resolvers.get(k)(cached[i].map(toBench).filter(Boolean));
+          return !cached[i];
+        });
+        if (!need.length) return;
+        let s = 90, w = 180, n = -90, e = -180;
+        for (const k of need) {
+          const b = tileBBox(k);
+          s = Math.min(s, b.s); w = Math.min(w, b.w); n = Math.max(n, b.n); e = Math.max(e, b.e);
+        }
+        let elements = null;
+        try { elements = (await overpass(`[out:json][timeout:40];nwr["amenity"="bench"](${s},${w},${n},${e});out center tags;`)).elements; } catch { /* nicht erreichbar */ }
+        for (const k of need) {
+          if (!elements) { resolvers.get(k)(null); setTimeout(() => this.benchTiles.delete(k), 60000); continue; }
+          const b = tileBBox(k);
+          const mine = elements.filter((el) => { const [lat, lon] = elCenter(el); return el.tags?.amenity === 'bench' && lat >= b.s && lat < b.n && lon >= b.w && lon < b.e; });
+          cacheSet('bench1:' + k, mine);
+          resolvers.get(k)(mine.map(toBench).filter(Boolean));
+        }
+      })();
+    }
+    return Promise.all(keys.map((k) => this.benchTiles.get(k))).then((r) => (r.every(Boolean) ? dedupe(r.flat()) : null));
   }
 
   _fast(key) {
@@ -368,7 +418,10 @@ export function openTimeline(place, steps) {
   return out;
 }
 
-export function subLabel(place) { return SUB_LABEL[place.sub] || KIND_LABEL[place.kind]; }
+export function subLabel(place) {
+  if (place.bench) return place.backrest === true ? 'Bank mit Lehne' : place.backrest === false ? 'Bank ohne Lehne' : 'Bank';
+  return SUB_LABEL[place.sub] || KIND_LABEL[place.kind];
+}
 
 /** Wochenübersicht der Öffnungszeiten: [{day:'Mo', text:'08:00–18:00'}] */
 export function weekHours(place, ref = new Date()) {

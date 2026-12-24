@@ -95,6 +95,10 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 - Detailansicht: Sonnenverlauf des Tages, Öffnungszeiten der Woche, Außenplätze, Route, Website, Telefon und ein Link, um fehlende Angaben in OSM einzutragen.
 - Die Daten kommen aus OpenStreetMap über Overpass (mit `opening_hours`, ausgewertet von opening_hours.js inkl. Hamburger Feiertagen). Antwortet Overpass nicht, zeigt die App sofort Name und Lage aus den Kartenkacheln, dann ohne Öffnungszeiten.
 
+## Bänke
+
+Der Filter „Bänke“ schaltet auf eine eigene Ansicht um: nur Bänke (`amenity=bench` aus OpenStreetMap, über Overpass, 24 Stunden zwischengespeichert), ab Zoom 15. Cafés und Bars sind dann ausgeblendet, ihre Filter ausgegraut. Sitzplatz ist die Bank selbst; angezeigt wird „Bank mit Lehne“, „Bank ohne Lehne“ oder „Bank“. Bänke stehen nicht in den Kartenkacheln; antwortet Overpass nicht, erscheint „Bänke nicht verfügbar“.
+
 ## Wie gerechnet wird
 
 1. Gebäudeumrisse mit Höhen (`render_height`, aus OSM `height` bzw. `building:levels`) kommen aus den Vektorkacheln von OpenFreeMap (Zoomstufe 14). Geladen wird der sichtbare Ausschnitt plus 450 m Rand, damit auch Schatten von außerhalb ankommen.

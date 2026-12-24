@@ -35,7 +35,8 @@
       <button type="button" class="chip" data-filter="sun" aria-pressed="false">In der Sonne</button>
       <button type="button" class="chip" data-filter="cafe" aria-pressed="false">Cafés</button>
       <button type="button" class="chip" data-filter="bar" aria-pressed="false">Bars</button>
-      <button type="button" class="chip" data-filter="seat" aria-pressed="false">Außenplätze</button>
+      <button type="button" class="chip" data-filter="seat" aria-pressed="false">Mit Außenplätzen</button>
+      <button type="button" class="chip" data-filter="bench" aria-pressed="false">Bänke</button>
     </div>
   </header>
 
@@ -48,7 +49,6 @@
       <nav id="days" class="segmented" aria-label="Tag"></nav>
       <div class="time-row">
         <output id="time" class="time">–</output>
-        <span id="sun" class="secondary"></span>
         <button id="now" class="now-button" type="button" aria-pressed="false">Jetzt</button>
       </div>
       <input id="slider" class="slider" type="range" min="0" max="100" value="0" step="1" aria-label="Uhrzeit">
@@ -66,8 +66,7 @@
           <span class="legend"><i class="sw sw-sun"></i>Sonne am Boden</span>
           <span class="legend"><i class="sw sw-shade"></i>Schatten und Dächer</span>
           <span class="legend"><i class="sw sw-cloud"></i>Bewölkt</span>
-          <span class="legend"><i class="sw sw-night"></i>Nacht</span><br>
-          Daten: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Karte <a href="https://openfreemap.org">OpenFreeMap</a>, Wetter <a href="https://open-meteo.com">Open-Meteo</a>. 3D-Stadtmodell und Baumkataster © Freie und Hansestadt Hamburg (<a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2.0</a>).
+          <span class="legend"><i class="sw sw-night"></i>Nacht</span>
         </p>
       </div>
       <article id="detailView" class="detail" hidden></article>
@@ -76,7 +75,7 @@
 
   <section id="nearby" class="page" hidden aria-labelledby="nearbyTitle">
     <header class="page-bar">
-      <button type="button" class="back" id="nearbyBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Karte</button>
+      <button type="button" class="back" id="nearbyBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Zurück</button>
     </header>
     <div class="page-content">
       <h2 id="nearbyTitle" class="page-title">Listenansicht</h2>
