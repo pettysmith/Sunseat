@@ -217,7 +217,6 @@ function renderDays() {
   }
 }
 
-const SIDE = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
 
 function updateSun() {
   if (!layer || !state.steps.length) return;
@@ -757,7 +756,6 @@ function renderDetail() {
       <div class="dayline-scale"><span>Sonnenaufgang ${uhr(state.sunrise)}</span><span>Sonnenuntergang ${uhr(state.sunset)}</span></div>
       ${segs.includes('--cloud-bar') ? '<p class="note">Grau: Sonne am Platz, aber bedeckt laut Vorhersage.</p>' : ''}
       <p class="note">${total ? `Sonne an diesem Tag insgesamt ${total >= 60 ? Math.floor(total / 60) + ' h' : ''}${total >= 60 && total % 60 ? ' ' : ''}${total % 60 ? (total % 60) + ' min' : ''}.` : 'An diesem Tag keine Sonne.'}</p>
-      <p class="note source-note">${[seatNote(p, inf), preciseNote(p, inf)].filter(Boolean).join(" ")}</p>
     </section>
 
     <section class="group" ${state.rateFor === p.id && state.rateVisible ? '' : 'hidden'}>
@@ -776,21 +774,6 @@ function renderDetail() {
   $('back').onclick = deselect;
   if (keepRate) $('rateBox').replaceWith(keepRate);
   else { state.rateFor = p.id; renderRating(p, inf); }
-}
-
-/** Wofür gerechnet wurde (Sitzplatz). */
-function seatNote(p, inf) {
-  if (p.bench) return '';
-  if (inf.seat === 'osm-area') return 'Gilt für die eingetragene Außenfläche.';
-  return `Gilt für Tische 3 m vor der ${inf.facadeDeg != null ? SIDE[Math.round(inf.facadeDeg / 45) % 8] + 'seite des Hauses' : 'Hauswand'}.`;
-}
-
-/** Womit gerechnet wurde (Gebäudedaten). */
-function preciseNote(p, inf) {
-  const shade = inHamburgBox(p) ? 'Häusern, Bäumen und Hügeln' : 'Häusern und Hügeln';
-  const st = state.preciseStatus;
-  const loading = !inf.precise && st?.id === p.id && st.status === 'loading' ? ' Genauere Gebäudedaten werden geladen.' : '';
-  return `Eingerechnet sind Schatten von ${shade}${state.clouds ? ' und die Wettervorhersage' : ''}.${loading}`;
 }
 
 /* ================= Panel ================= */
@@ -1043,7 +1026,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v30',
+        app: 'sunseat-v31',
       };
       let ok = false;
       try {
