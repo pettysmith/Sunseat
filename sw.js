@@ -3,7 +3,7 @@
 // - Kartenkacheln, Schriften, Kartenstil (OpenFreeMap): Cache zuerst, 7 Tage
 // - Hamburger Daten (Baumkataster, 3D-Stadtmodell): Cache zuerst, 30 Tage
 // - Wetter (Open-Meteo): Netz zuerst, bei Fehler bis 3 Stunden alt aus dem Cache
-const VERSION = 'sunseat-v23';
+const VERSION = 'sunseat-v24';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'shadow.js', 'sunlayer.js', 'places.js', 'trees.js', 'lod2.js', 'db.js', 'config.js', 'profiles.js', 'liveprofiles.js', 'regionlayer.js',
   'manifest.webmanifest', 'vendor/suncalc.js', 'vendor/opening_hours.min.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',
@@ -30,7 +30,11 @@ self.addEventListener('activate', (e) => {
 async function store(cacheName, req, res, max) {
   const headers = new Headers(res.headers);
   headers.set('x-sunseat-cached', String(Date.now()));
-  const body = await res.clone().arrayBuffer();
+  let body = await res.clone().arrayBuffer();
+  // Wetter: Abrufzeit in die Daten schreiben, damit die App das Alter offline nennen kann
+  if (cacheName === 'sunseat-weather') {
+    try { body = JSON.stringify({ ...JSON.parse(new TextDecoder().decode(body)), sunseatFetchedAt: Date.now() }); } catch { /* unverändert */ }
+  }
   const cache = await caches.open(cacheName);
   await cache.put(req, new Response(body, { status: res.status, statusText: res.statusText, headers }));
   // Älteste Einträge entfernen, wenn zu viele

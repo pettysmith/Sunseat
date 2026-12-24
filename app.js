@@ -235,6 +235,8 @@ async function loadClouds() {
   try {
     const u = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(3)}&longitude=${c.lng.toFixed(3)}&hourly=cloud_cover,sunshine_duration&timezone=auto&forecast_days=7`;
     const j = await (await fetch(u)).json();
+    // Nur gespeicherte Antworten (offline) tragen die Abrufzeit
+    state.cloudsFrom = j.sunseatFetchedAt || null;
     state.clouds = new Map(j.hourly.time.map((t, i) => [t.slice(0, 13), {
       cloud: j.hourly.cloud_cover?.[i],
       sunMin: j.hourly.sunshine_duration?.[i] != null ? j.hourly.sunshine_duration[i] / 60 : null,
@@ -272,7 +274,9 @@ function renderCloud(t) {
   const w = weatherAt(t);
   state.cloudy = !!w?.cloudy;
   layer?.setCloudy(state.cloudy);
-  $('cloud').textContent = !w ? '' : w.cloudy ? `Bewölkung ${Math.round(w.cloud)} %, bedeckt` : `Bewölkung ${Math.round(w.cloud)} %`;
+  // Länger ohne Verbindung (Vorhersage älter als 30 Minuten): Stand der Vorhersage nennen
+  const old = state.cloudsFrom && Date.now() - state.cloudsFrom > 30 * 60000 ? `, Vorhersage von ${uhr(new Date(state.cloudsFrom))}` : '';
+  $('cloud').textContent = !w ? '' : `Bewölkung ${Math.round(w.cloud)} %${w.cloudy ? ', bedeckt' : ''}${old}`;
   $('cloud').classList.toggle('cloudy', state.cloudy);
 }
 
