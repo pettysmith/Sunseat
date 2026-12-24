@@ -26,6 +26,8 @@ const fmtTime = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-d
 const fmtDay = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: 'numeric' });
 const fmtWeekday = new Intl.DateTimeFormat('de-DE', { weekday: 'long' });
 const fmtDate = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long' });
+// Apple-Geräte (iPhone, iPad, Mac): zusätzlich Route in Apple Karten
+const APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
 const uhr = (d) => `${fmtTime.format(d)} Uhr`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -718,6 +720,8 @@ function renderDetail() {
   const addr = [tg['addr:street'] && `${tg['addr:street']} ${tg['addr:housenumber'] || ''}`.trim(), tg['addr:postcode'] && `${tg['addr:postcode']} ${tg['addr:city'] || ''}`.trim()].filter(Boolean).join(', ');
   const web = tg.website || tg['contact:website'];
   const phone = tg.phone || tg['contact:phone'];
+  const appleRoute = `https://maps.apple.com/?daddr=${p.lat},${p.lon}&q=${encodeURIComponent(p.name)}`;
+  const googleRoute = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
   const cl = cloudSteps();
   const total = [...inf.sun].filter((x, j) => x >= SUNNY && !cl[j]).length * STEP;
 
@@ -744,10 +748,14 @@ function renderDetail() {
     <h2>${esc(p.bench ? subLabel(p) : p.name)}</h2>
     <div class="subtitle">${[!p.bench && subLabel(p), !p.bench && p.seating === true && 'mit Außenplätzen', addr && esc(addr)].filter(Boolean).join(' · ')}</div>
     <div class="actions">
-      <a class="action primary" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Route</a>
+      ${APPLE ? `<a class="action primary" href="${appleRoute}" target="_blank" rel="noopener">Apple Karten</a>
+      <a class="action primary" href="${googleRoute}" target="_blank" rel="noopener">Google Maps</a>`
+        : `<a class="action primary" href="${googleRoute}" target="_blank" rel="noopener">Route</a>`}
+    </div>
+    ${web || phone ? `<div class="actions">
       ${web ? `<a class="action" href="${esc(web)}" target="_blank" rel="noopener">Website</a>` : ''}
       ${phone ? `<a class="action" href="tel:${esc(phone.replace(/\s/g, ''))}">Anrufen</a>` : ''}
-    </div>
+    </div>` : ''}
 
     <section class="group">
       <h3>Sonne ${dayName}</h3>
@@ -1026,7 +1034,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v31',
+        app: 'sunseat-v32',
       };
       let ok = false;
       try {
