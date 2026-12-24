@@ -439,7 +439,11 @@ function sunText(sun, i, steps = state.steps, sunset = state.sunset) {
 function openText(p, t, code) {
   if (!p.oh) return { cls: '', text: state.source === 'tiles' ? '' : 'Öffnungszeiten unbekannt' };
   if (p.oh === 'invalid') return { cls: '', text: 'Öffnungszeiten unbekannt' };
-  if (code === 3) return { cls: 'is-open', text: 'Geöffnet, Schluss nicht eingetragen' }; // z. B. „12:00+“
+  if (code === 3) { // offenes Ende, z. B. „12:00+“
+    let from = null;
+    try { from = p.oh.getOpenIntervals(new Date(t - 864e5), new Date(t.getTime() + 60000)).find(([a, b]) => a <= t && b > t)?.[0]; } catch { /* egal */ }
+    return { cls: 'is-open', text: from ? `Geöffnet seit ${uhr(from)}` : 'Geöffnet' };
+  }
   if (code === 2) return { cls: '', text: 'Öffnungszeiten unbekannt' };
   let next = null;
   try { next = p.oh.getNextChange(t); } catch { /* egal */ }
@@ -753,7 +757,7 @@ function renderDetail() {
       <div class="dayline-scale"><span>Sonnenaufgang ${uhr(state.sunrise)}</span><span>Sonnenuntergang ${uhr(state.sunset)}</span></div>
       ${segs.includes('--cloud-bar') ? '<p class="note">Grau: Sonne am Platz, aber bedeckt laut Vorhersage.</p>' : ''}
       <p class="note">${total ? `Sonne an diesem Tag insgesamt ${total >= 60 ? Math.floor(total / 60) + ' h' : ''}${total >= 60 && total % 60 ? ' ' : ''}${total % 60 ? (total % 60) + ' min' : ''}.` : 'An diesem Tag keine Sonne.'}</p>
-      <p class="note source-note">${seatNote(p, inf)} ${preciseNote(p, inf)}</p>
+      <p class="note source-note">${[seatNote(p, inf), preciseNote(p, inf)].filter(Boolean).join(" ")}</p>
     </section>
 
     <section class="group" ${state.rateFor === p.id && state.rateVisible ? '' : 'hidden'}>
@@ -776,17 +780,17 @@ function renderDetail() {
 
 /** Wofür gerechnet wurde (Sitzplatz). */
 function seatNote(p, inf) {
-  if (p.bench) return 'Berechnet für den Standort der Bank.';
-  if (inf.seat === 'osm-area') return 'Berechnet für den eingetragenen Außenbereich.';
-  return `Berechnet für Plätze 3 m vor der ${inf.facadeDeg != null ? SIDE[Math.round(inf.facadeDeg / 45) % 8] + 'seite' : 'nächsten Fassade'}.`;
+  if (p.bench) return '';
+  if (inf.seat === 'osm-area') return 'Gilt für die eingetragene Außenfläche.';
+  return `Gilt für Tische 3 m vor der ${inf.facadeDeg != null ? SIDE[Math.round(inf.facadeDeg / 45) % 8] + 'seite des Hauses' : 'Hauswand'}.`;
 }
 
 /** Womit gerechnet wurde (Gebäudedaten). */
 function preciseNote(p, inf) {
-  const parts = [inf.precise ? 'Gebäude (3D-Stadtmodell)' : 'Gebäude', inHamburgBox(p) && 'Straßenbäume', 'Gelände', state.clouds && 'Wetter'].filter(Boolean);
+  const shade = inHamburgBox(p) ? 'Häusern, Bäumen und Hügeln' : 'Häusern und Hügeln';
   const st = state.preciseStatus;
-  const loading = !inf.precise && st?.id === p.id && st.status === 'loading' ? ' Genaueres 3D-Stadtmodell wird geladen.' : '';
-  return `Berücksichtigt: ${parts.slice(0, -1).join(', ')} und ${parts.at(-1)}.${loading}`;
+  const loading = !inf.precise && st?.id === p.id && st.status === 'loading' ? ' Genauere Gebäudedaten werden geladen.' : '';
+  return `Eingerechnet sind Schatten von ${shade}${state.clouds ? ' und die Wettervorhersage' : ''}.${loading}`;
 }
 
 /* ================= Panel ================= */
@@ -1039,7 +1043,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v29',
+        app: 'sunseat-v30',
       };
       let ok = false;
       try {
