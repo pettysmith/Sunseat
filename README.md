@@ -99,6 +99,11 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 
 Der Filter „Bänke“ blendet Bänke ein (`amenity=bench` aus OpenStreetMap, über Overpass, 24 Stunden zwischengespeichert), ab Zoom 15. Er wirkt wie „Cafés“ und „Bars“: ohne Auswahl erscheinen Cafés und Bars, mit „Bänke“ allein nur Bänke, mit „Cafés“ und „Bänke“ beides. Bänke sind auf der Karte kleiner und ohne Namen; Sitzplatz ist die Bank selbst. „Geöffnet“ gilt nur für Cafés und Bars.
 
+## Gelände und Wetter
+
+- **Hügel und Berge:** Aus weltweiten Höhendaten (AWS Terrain Tiles, Zoomstufe 10, `terrain.js`) berechnet die App je Zelle von etwa 500 m einen Geländehorizont in 36 Richtungen (300 m bis 20 km, mit Erdkrümmung). Steht die Sonne darunter, ist der Platz im Schatten; auf der Karte liegt dann der ganze Ausschnitt im Schatten. Höhendaten 90 Tage zwischengespeichert.
+- **Wetter im Tagesverlauf:** Stunden, die laut Vorhersage bedeckt sind, zählen nicht als Sonne. Der Balken zeigt sie grau, der Text lautet dann z. B. „Bedeckt. Bei klarem Himmel Sonne bis 14:50 Uhr“, die Tagessumme zählt nur Stunden mit Aussicht auf Sonne.
+
 ## Wie gerechnet wird
 
 1. Gebäudeumrisse mit Höhen (`render_height`, aus OSM `height` bzw. `building:levels`) kommen aus den Vektorkacheln von OpenFreeMap (Zoomstufe 14). Geladen wird der sichtbare Ausschnitt plus 450 m Rand, damit auch Schatten von außerhalb ankommen.

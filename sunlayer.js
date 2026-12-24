@@ -280,9 +280,16 @@ export class SunLayer {
     g.globalCompositeOperation = 'source-over';
     g.clearRect(0, 0, W, H);
 
+    const mid = { lat: y2lat((r.y0 + r.y1) / 2), lon: x2lon((r.x0 + r.x1) / 2) };
     if (this.sun.altDeg <= 0.5) {
       g.fillStyle = COLORS.night;
       g.fillRect(0, 0, W, H);
+    } else if (this.terrain?.blocked(mid.lat, mid.lon, this.sun)) {
+      // Sonne hinter Hügeln oder Bergen: alles im Schatten
+      g.globalAlpha = COLORS.dimAlpha;
+      g.fillStyle = COLORS.dimSolid;
+      g.fillRect(0, 0, W, H);
+      g.globalAlpha = 1;
     } else {
       // Ausschnitt in lokalen Metern, um nur relevante Gebäude zu nehmen
       const [ax, ay] = proj.toXY(y2lat(r.y1), x2lon(r.x0));

@@ -5,6 +5,7 @@ import { API_URL } from './config.js';
 import { loadProfiles, intersectsHamburg, covers, sunFraction, timeline } from './profiles.js';
 import { RegionLayer, REGION_MAX_ZOOM } from './regionlayer.js';
 import { LiveProfiles } from './liveprofiles.js';
+import { Terrain } from './terrain.js';
 import { sunVector } from './shadow.js';
 import { Places, SUNNY, openTimeline, subLabel, weekHours, preciseContext, preciseTimeline } from './places.js';
 
@@ -58,6 +59,8 @@ map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Wetter <a href="https://open-meteo.com">Open-Meteo</a> · 3D-Stadtmodell und Baumkataster © Freie und Hansestadt Hamburg (<a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2.0</a>)' }), 'bottom-right');
 
 let layer, places, me, region, live;
+// Hügel und Berge: neu zeichnen und rechnen, sobald Geländehorizonte da sind
+const terrain = new Terrain(() => { layer?.refresh(); renderPlaces(); });
 
 // Start, sobald Kartenstil und Kachelquelle bereit sind (vor Schriften und erstem Bild)
 let started = false;
@@ -76,6 +79,8 @@ async function start() {
   region = new RegionLayer(map, { beforeId: 'sunlayer' });
   live = new LiveProfiles(layer);
   places = new Places(layer);
+  places.terrain = terrain;
+  layer.terrain = terrain;
   addPlaceLayers();
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
   selectDay(0);
@@ -237,6 +242,7 @@ async function loadClouds() {
     const j = await (await fetch(u)).json();
     // Nur gespeicherte Antworten (offline) tragen die Abrufzeit
     state.cloudsFrom = j.sunseatFetchedAt || null;
+    state.cloudsVersion = (state.cloudsVersion || 0) + 1;
     state.clouds = new Map(j.hourly.time.map((t, i) => [t.slice(0, 13), {
       cloud: j.hourly.cloud_cover?.[i],
       sunMin: j.hourly.sunshine_duration?.[i] != null ? j.hourly.sunshine_duration[i] / 60 : null,
@@ -405,15 +411,32 @@ function openArr(p) {
 
 function sunState(v) { return v < 0 ? 'night' : v >= SUNNY ? 'sun' : v > 0 ? 'part' : 'shade'; }
 
-function sunText(sun, i) {
-  const v = sun[i], st = sunState(v), steps = state.steps;
+/** Bedeckt laut Vorhersage, je Zeitschritt des gewählten Tages (gemerkt). */
+function cloudSteps(steps = state.steps) {
+  const key = (steps === state.steps ? state.dayKey : steps[0]?.getTime()) + ':' + (state.cloudsVersion || 0);
+  if (state._cloudSteps?.key !== key) state._cloudSteps = { key, arr: steps.map((t) => !!weatherAt(t)?.cloudy) };
+  return state._cloudSteps.arr;
+}
+
+/** Ende der Sonne ab Schritt i: erster Schritt ohne Sonne (Schatten oder bedeckt). */
+function sunEnd(sun, cl, i) {
+  let j = i; while (j < sun.length && sun[j] >= SUNNY && !cl[j]) j++;
+  return j;
+}
+
+/** Text zur Sonne am Platz, mit Wetter. Bedeckt: was bei klarem Himmel wäre. */
+function sunText(sun, i, steps = state.steps, sunset = state.sunset) {
+  const v = sun[i], st = sunState(v), cl = cloudSteps(steps);
+  const bis = (j) => (j >= sun.length ? `bis Sonnenuntergang (${uhr(sunset)})` : `bis ${uhr(steps[j])}`);
   if (st === 'night') return { st, text: 'Keine Sonne' };
-  if (st === 'sun') {
+  if (st === 'sun' && cl[i]) {
     let j = i; while (j < sun.length && sun[j] >= SUNNY) j++;
-    return { st, text: j >= sun.length ? `Sonne bis Sonnenuntergang (${uhr(state.sunset)})` : `Sonne bis ${uhr(steps[j])}` };
+    return { st, cloud: true, text: `Bedeckt. Bei klarem Himmel Sonne ${bis(j)}` };
   }
-  let j = i; while (j < sun.length && !(sun[j] >= SUNNY)) j++;
-  const later = j < sun.length ? `Sonne ab ${uhr(steps[j])}` : 'danach keine Sonne';
+  if (st === 'sun') return { st, text: `Sonne ${bis(sunEnd(sun, cl, i))}` };
+  let j = i; while (j < sun.length && !(sun[j] >= SUNNY && !cl[j])) j++;
+  let later = j < sun.length ? `Sonne ab ${uhr(steps[j])}` : 'danach keine Sonne';
+  if (j >= sun.length && sun.some((x, k) => k > i && x >= SUNNY)) later = 'danach bedeckt';
   return { st, text: st === 'part' ? `Halbschatten, ${later}` : `Schatten, ${later}` };
 }
 
@@ -526,7 +549,6 @@ function renderPlaces() {
     const li = document.createElement('li');
     const closed = inf.open[i] === 0;
     const cloudy = state.cloudy && (s.st === 'sun' || s.st === 'part');
-    if (cloudy) s.text = s.st === 'sun' ? 'Sonne nur bei klarem Himmel' : 'Halbschatten, nur bei klarem Himmel';
     li.innerHTML = `<button type="button" class="row">
       <span class="status-dot ${closed ? 'closed' : cloudy ? 'cloudsun' : s.st}" aria-hidden="true"></span>
       <span class="row-main">
@@ -591,9 +613,11 @@ function renderProfiles() {
   state.profileIndex = new Map(all.map((pl) => [pl.id, pl]));
   const sunny = [];
   const kinds = shownKinds();
+  // Geländehorizont: weiter herausgezoomt gröber (weniger Rechnung)
+  const z = map.getZoom(), cell = z >= 13 ? 0.005 : z >= 12 ? 0.02 : 0.05;
   for (const pl of all) {
     if (!kinds.includes(pl.kind)) continue;
-    if (sunFraction(pl, sun, 36) >= SUNNY) sunny.push(pl);
+    if (sunFraction(pl, sun, 36) >= SUNNY && !terrain.blocked(pl.lat, pl.lon, sun, cell)) sunny.push(pl);
   }
   const center = { lat: c.lat, lon: c.lng };
   sunny.sort((a, b2) => metersBetween(center, a) - metersBetween(center, b2));
@@ -618,15 +642,14 @@ function renderProfiles() {
   if (state.cloudy) note(cloudNote(state.steps[i]));
   if (sun.altDeg <= 0.5) { note(`Um ${uhr(state.steps[i])} steht die Sonne unter dem Horizont.`); return; }
   for (const pl of sunny.slice(0, MAX_LIST)) {
-    const tl = timeline(pl, state.suns, 36);
-    let j = i; while (j < tl.length && tl[j] >= SUNNY) j++;
-    const until = j >= tl.length ? `Sonne bis Sonnenuntergang (${uhr(state.sunset)})` : `Sonne bis ${uhr(state.steps[j])}`;
+    const tl = timeline(pl, state.suns, 36).map((v, k) => (v > 0 && terrain.blocked(pl.lat, pl.lon, state.suns[k], cell) ? 0 : v));
+    const until = sunText(tl, i).text;
     const li = document.createElement('li');
     li.innerHTML = `<button type="button" class="row">
       <span class="status-dot ${state.cloudy ? 'cloudsun' : 'sun'}" aria-hidden="true"></span>
       <span class="row-main">
         <span class="row-title">${esc(pl.name)}</span>
-        <span class="row-sub"><span class="${state.cloudy ? '' : 'is-sun'}">${state.cloudy ? 'Sonne nur bei klarem Himmel' : until}</span></span>
+        <span class="row-sub"><span class="${state.cloudy ? '' : 'is-sun'}">${until}</span></span>
         <span class="row-sub">${subLabel(pl)}</span>
       </span>
     </button>`;
@@ -696,15 +719,18 @@ function renderDetail() {
   const addr = [tg['addr:street'] && `${tg['addr:street']} ${tg['addr:housenumber'] || ''}`.trim(), tg['addr:postcode'] && `${tg['addr:postcode']} ${tg['addr:city'] || ''}`.trim()].filter(Boolean).join(', ');
   const web = tg.website || tg['contact:website'];
   const phone = tg.phone || tg['contact:phone'];
-  const total = [...inf.sun].filter((x) => x >= SUNNY).length * STEP;
+  const cl = cloudSteps();
+  const total = [...inf.sun].filter((x, j) => x >= SUNNY && !cl[j]).length * STEP;
 
   // Tagesleiste aus Sonnen-Abschnitten
   const n = state.steps.length;
   let segs = '';
   for (let j = 0; j < n;) {
-    const st = sunState(inf.sun[j]);
-    let k = j; while (k < n && sunState(inf.sun[k]) === st) k++;
-    const col = st === 'sun' ? 'var(--sun)' : st === 'part' ? 'var(--sun-soft)' : 'transparent';
+    // Bedeckte Stunden grau statt orange
+    const segState = (x) => { const st = sunState(inf.sun[x]); return (st === 'sun' || st === 'part') && cl[x] ? 'cloud' : st; };
+    const st = segState(j);
+    let k = j; while (k < n && segState(k) === st) k++;
+    const col = st === 'sun' ? 'var(--sun)' : st === 'part' ? 'var(--sun-soft)' : st === 'cloud' ? 'var(--cloud-bar)' : 'transparent';
     if (col !== 'transparent') segs += `<i style="left:${(j / n) * 100}%;width:${((k - j) / n) * 100}%;background:${col}"></i>`;
     j = k;
   }
@@ -726,10 +752,10 @@ function renderDetail() {
 
     <section class="group">
       <h3>Sonne ${dayName}</h3>
-      <div class="status-line ${s.st === 'sun' && !state.cloudy ? 'is-sun' : ''}">${s.text}</div>
-      ${state.cloudy && (s.st === 'sun' || s.st === 'part') ? `<p class="note">${cloudNote(t)}</p>` : ''}
+      <div class="status-line ${s.st === 'sun' && !s.cloud ? 'is-sun' : ''}">${s.text}</div>
       <div class="dayline" aria-hidden="true">${segs}<i class="now" style="left:${(i / n) * 100}%"></i></div>
       <div class="dayline-scale"><span>Sonnenaufgang ${uhr(state.sunrise)}</span><span>Sonnenuntergang ${uhr(state.sunset)}</span></div>
+      ${segs.includes('--cloud-bar') ? '<p class="note">Grau: Sonne am Platz, aber bedeckt laut Vorhersage.</p>' : ''}
       <p class="note">${total ? `Sonne an diesem Tag insgesamt ${total >= 60 ? Math.floor(total / 60) + ' h' : ''}${total >= 60 && total % 60 ? ' ' : ''}${total % 60 ? (total % 60) + ' min' : ''}.` : 'An diesem Tag keine Sonne.'}</p>
       <p class="note source-note">${seatNote(p, inf)} ${preciseNote(p, inf)}</p>
     </section>
@@ -913,8 +939,7 @@ async function openNearby() {
   const ul = $('nearbyList');
   for (const { p, d } of hits) {
     const sun = places.sunTimeline(p, dayKey, suns).sun;
-    let j = i; while (j < sun.length && sun[j] >= SUNNY) j++;
-    const until = j >= sun.length ? `Sonne bis Sonnenuntergang (${uhr(times.sunset)})` : `Sonne bis ${uhr(steps[j])}`;
+    const until = sunText(sun, i, steps, times.sunset).text;
     const o = openText(p, now, p._open.get(dayKey)[i]);
     const li = document.createElement('li');
     li.innerHTML = `<button type="button" class="near-main">
@@ -1019,7 +1044,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v27',
+        app: 'sunseat-v28',
       };
       let ok = false;
       try {

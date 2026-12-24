@@ -296,13 +296,14 @@ export class Places {
         const ex = index.buildingsAt(sx, sy);
         return { x: sx, y: sy, ex: ex.length ? new Set(ex) : null };
       });
-      c = { indexKey, samples, facadeDeg: t.facadeDeg, seat: t.mode, days: new Map() };
+      c = { indexKey, samples, facadeDeg: t.facadeDeg, seat: t.mode, days: new Map(), lat: place.lat, lon: place.lon };
       this.cache.set(place.id, c);
     }
     return c;
   }
 
   _day(c, dayKey, n) {
+    dayKey += '|t' + (this.terrain?.version || 0); // neu rechnen, sobald Geländehorizonte da sind
     let arr = c.days.get(dayKey);
     if (!arr) { arr = new Float32Array(n).fill(NaN); c.days.set(dayKey, arr); }
     return arr;
@@ -311,6 +312,7 @@ export class Places {
   _compute(c, arr, suns, i) {
     const s = suns[i];
     if (s.altDeg <= 0.5) { arr[i] = -1; return; }
+    if (this.terrain && c.lat != null && this.terrain.blocked(c.lat, c.lon, s)) { arr[i] = 0; return; } // hinter Hügeln
     let lit = 0;
     const { index, trees } = this.index;
     for (const p of c.samples) {
@@ -349,9 +351,10 @@ export class Places {
   sunTimeline(place, dayKey, suns) {
     const c = this._entry(place);
     const arr = this._day(c, dayKey, suns.length);
-    if (!c.full?.has(dayKey)) {
+    const full = dayKey + '|t' + (this.terrain?.version || 0);
+    if (!c.full?.has(full)) {
       for (let i = 0; i < suns.length; i++) if (Number.isNaN(arr[i])) this._compute(c, arr, suns, i);
-      (c.full ??= new Set()).add(dayKey);
+      (c.full ??= new Set()).add(full);
     }
     return { sun: arr, facadeDeg: c.facadeDeg, samples: c.samples, seat: c.seat };
   }
@@ -379,7 +382,8 @@ export async function preciseContext(places, place, signal) {
 
 /** Sonnenanteil je Zeitschritt mit dem genauen Kontext (gecacht am Ort). */
 export function preciseTimeline(places, place, ctx, dayKey, suns) {
-  const key = ctx.id + ':' + dayKey;
+  const terrain = places.terrain;
+  const key = ctx.id + ':' + dayKey + '|t' + (terrain?.version || 0);
   if (place._precise?.key === key) return place._precise.sun;
   // Sitzpunkte wie gehabt (Außenbereich aus OSM oder vor der Fassade geschätzt), Schatten aus LoD2 + OSM außerhalb + Bäume
   const t = seatGeometry(places, places.index?.index || ctx.osm, place);
@@ -390,6 +394,7 @@ export function preciseTimeline(places, place, ctx, dayKey, suns) {
   const sun = new Float32Array(suns.length);
   suns.forEach((s, i) => {
     if (s.altDeg <= 0.5) { sun[i] = -1; return; }
+    if (terrain?.blocked(place.lat, place.lon, s)) { sun[i] = 0; return; }
     let lit = 0;
     for (const p of samples) {
       if (ctx.lod.isShaded(p.x, p.y, s, 1.2, p.lodEx)) continue;
