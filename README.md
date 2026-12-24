@@ -91,13 +91,13 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 - Ab Zoomstufe 15 erscheinen alle Cafés, Bars, Kneipen und Biergärten als Punkte: orange in der Sonne, halb orange im Halbschatten, grau im Schatten, hohl bei geschlossen.
 - Die Sonne wird am geschätzten Sitzplatz berechnet: 3 m vor der nächsten Fassade, an drei Punkten nebeneinander.
 - Die Liste im Panel ist sortiert nach Sonne jetzt, Sonne später, Schatten und geschlossen. Zu jedem Ort steht dort „Sonne bis …“ oder „Sonne ab …“ und „Geöffnet bis …“ oder „Geschlossen · öffnet …“.
-- Filter: Geöffnet (zur gewählten Uhrzeit, Orte ohne Angaben werden ausgeblendet und gezählt), In der Sonne, Cafés, Bars, Außenplätze
-- Detailansicht: Sonnenverlauf des Tages, Öffnungszeiten der Woche, Außenplätze, Route, Website, Telefon und ein Link, um fehlende Angaben in OSM einzutragen.
+- Filter: Geöffnet (zur gewählten Uhrzeit, Orte ohne Angaben werden ausgeblendet und gezählt), In der Sonne, Cafés, Bars, Bänke. Orte, die in OpenStreetMap ausdrücklich keine Außenplätze haben (`outdoor_seating=no`), erscheinen nicht.
+- Detailansicht: Sonnenverlauf des Tages, Öffnungszeiten der Woche, Route, Website, Telefon.
 - Die Daten kommen aus OpenStreetMap über Overpass (mit `opening_hours`, ausgewertet von opening_hours.js inkl. Hamburger Feiertagen). Antwortet Overpass nicht, zeigt die App sofort Name und Lage aus den Kartenkacheln, dann ohne Öffnungszeiten.
 
 ## Bänke
 
-Der Filter „Bänke“ blendet Bänke ein (`amenity=bench` aus OpenStreetMap, über Overpass, 24 Stunden zwischengespeichert), ab Zoom 15. Er wirkt wie „Cafés“ und „Bars“: ohne Auswahl erscheinen Cafés und Bars, mit „Bänke“ allein nur Bänke, mit „Cafés“ und „Bänke“ beides. Bänke sind auf der Karte kleiner und ohne Namen; Sitzplatz ist die Bank selbst. „Geöffnet“ und „Mit Außenplätzen“ gelten nur für Cafés und Bars.
+Der Filter „Bänke“ blendet Bänke ein (`amenity=bench` aus OpenStreetMap, über Overpass, 24 Stunden zwischengespeichert), ab Zoom 15. Er wirkt wie „Cafés“ und „Bars“: ohne Auswahl erscheinen Cafés und Bars, mit „Bänke“ allein nur Bänke, mit „Cafés“ und „Bänke“ beides. Bänke sind auf der Karte kleiner und ohne Namen; Sitzplatz ist die Bank selbst. „Geöffnet“ gilt nur für Cafés und Bars.
 
 ## Wie gerechnet wird
 

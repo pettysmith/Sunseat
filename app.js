@@ -36,7 +36,7 @@ const store = {
 const state = {
   dayOffset: 0, steps: [], suns: [], idx: 0, dayKey: '',
   clouds: null, cloudsAt: null,
-  filters: { open: false, sun: false, cafe: false, bar: false, seat: false, bench: false, ...store.get('filters3', {}) },
+  filters: { open: false, sun: false, cafe: false, bar: false, bench: false, ...store.get('filters3', {}) },
   places: [], source: 'osm', rows: [], selected: null, placesKey: '',
   detent: 'medium',
   reported: new Map(),   // Ort -> letzte Meldung in dieser Sitzung (nur im Speicher)
@@ -436,7 +436,8 @@ function passes(p, inf, i) {
   const f = state.filters;
   if (!shownKinds().includes(kindOf(p))) return false;
   // Bänke haben keine Öffnungszeiten und sind selbst der Sitzplatz
-  if (!p.bench && f.seat && p.seating !== true) return false;
+  // Ausdrücklich ohne Außenplätze: kein Sonnenplatz
+  if (!p.bench && p.seating === false) return false;
   if (!p.bench && f.open && inf.open[i] !== 1) return false;
   if (f.sun && !(inf.sun[i] >= SUNNY)) return false;
   return true;
@@ -717,7 +718,7 @@ function renderDetail() {
   v.innerHTML = `
     <button type="button" class="back" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Zurück</button>
     <h2>${esc(p.bench ? subLabel(p) : p.name)}</h2>
-    <div class="subtitle">${[!p.bench && subLabel(p), !p.bench && p.seating === true && 'mit Außenplätzen', !p.bench && p.seating === false && 'ohne Außenplätze', addr && esc(addr)].filter(Boolean).join(' · ')}</div>
+    <div class="subtitle">${[!p.bench && subLabel(p), !p.bench && p.seating === true && 'mit Außenplätzen', addr && esc(addr)].filter(Boolean).join(' · ')}</div>
     <div class="actions">
       <a class="action primary" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Route</a>
       ${web ? `<a class="action" href="${esc(web)}" target="_blank" rel="noopener">Website</a>` : ''}
@@ -1019,7 +1020,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v22',
+        app: 'sunseat-v26',
       };
       let ok = false;
       try {
@@ -1064,7 +1065,7 @@ function locate(fly = true) {
 /** Filter, die in der aktuellen Ansicht nicht greifen, sind ausgegraut. */
 function syncChips() {
   const z = map.getZoom();
-  const off = { open: z < PLACES_ZOOM, seat: z < PLACES_ZOOM };
+  const off = { open: z < PLACES_ZOOM };
   document.querySelectorAll('[data-filter]').forEach((b) => {
     b.setAttribute('aria-pressed', !!state.filters[b.dataset.filter]);
     b.disabled = !!off[b.dataset.filter];
