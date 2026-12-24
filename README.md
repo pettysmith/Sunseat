@@ -97,7 +97,7 @@ Ist zu einem Café oder einer Bar ein Außenbereich eingetragen (`leisure=outdoo
 
 ## Bänke
 
-Der Filter „Bänke“ schaltet auf eine eigene Ansicht um: nur Bänke (`amenity=bench` aus OpenStreetMap, über Overpass, 24 Stunden zwischengespeichert), ab Zoom 15. Cafés und Bars sind dann ausgeblendet, ihre Filter ausgegraut. Sitzplatz ist die Bank selbst; angezeigt wird „Bank mit Lehne“, „Bank ohne Lehne“ oder „Bank“. Bänke stehen nicht in den Kartenkacheln; antwortet Overpass nicht, erscheint „Bänke nicht verfügbar“.
+Der Filter „Bänke“ blendet Bänke ein (`amenity=bench` aus OpenStreetMap, über Overpass, 24 Stunden zwischengespeichert), ab Zoom 15. Er wirkt wie „Cafés“ und „Bars“: ohne Auswahl erscheinen Cafés und Bars, mit „Bänke“ allein nur Bänke, mit „Cafés“ und „Bänke“ beides. Bänke sind auf der Karte kleiner und ohne Namen; Sitzplatz ist die Bank selbst. „Geöffnet“ und „Mit Außenplätzen“ gelten nur für Cafés und Bars.
 
 ## Wie gerechnet wird
 

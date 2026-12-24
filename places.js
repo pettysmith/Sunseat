@@ -419,7 +419,7 @@ export function openTimeline(place, steps) {
 }
 
 export function subLabel(place) {
-  if (place.bench) return place.backrest === true ? 'Bank mit Lehne' : place.backrest === false ? 'Bank ohne Lehne' : 'Bank';
+  if (place.bench) return 'Bank';
   return SUB_LABEL[place.sub] || KIND_LABEL[place.kind];
 }
 

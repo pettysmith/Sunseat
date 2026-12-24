@@ -71,7 +71,7 @@ async function start() {
   const firstLabel = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
   // Gebäude aus denselben Kacheln wie die Karte (bereits geladen, kein zweiter Abruf)
   let tileUrl = map.getSource('openmaptiles')?.tiles?.[0];
-  if (!tileUrl) try { tileUrl = (await (await fetch(TILES)).json()).tiles[0]; } catch { notice('Karte derzeit nicht verfügbar'); return; }
+  if (!tileUrl) try { tileUrl = (await (await fetch(TILES)).json()).tiles[0]; } catch { notice('Karte lässt sich gerade nicht laden'); return; }
   layer = new SunLayer(map, tileUrl, { beforeId: firstLabel, onStatus, onTrees: () => { clearTimeout(state.treeTimer); state.treeTimer = setTimeout(refreshPlaces, 400); } });
   region = new RegionLayer(map, { beforeId: 'sunlayer' });
   live = new LiveProfiles(layer);
@@ -99,7 +99,7 @@ function addPlaceLayers() {
   map.addLayer({
     id: 'places', type: 'circle', source: 'places',
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, ['case', ['get', 'selected'], 7, 4.5], 16, ['case', ['get', 'selected'], 9, 6.5]],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, ['case', ['get', 'selected'], 7, ['get', 'bench'], 3, 4.5], 16, ['case', ['get', 'selected'], 9, ['get', 'bench'], 4.5, 6.5]],
       'circle-color': ['match', ['get', 'state'], 'sun', '#f5a524', 'part', '#f8c56a', 'cloudsun', '#fbe6c0', 'closed', '#ffffff', '#8a8f99'],
       'circle-stroke-color': ['case', ['get', 'selected'], '#111318', ['==', ['get', 'state'], 'closed'], '#8a8f99', ['==', ['get', 'state'], 'cloudsun'], '#f5a524', '#ffffff'],
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, ['case', ['get', 'selected'], 2.5, 1.5], 16, ['case', ['get', 'selected'], 3, 2]],
@@ -127,7 +127,7 @@ function addPlaceLayers() {
 function onStatus(s) {
   if (s === 'zoom') notice('');
   else if (s === 'loading') notice('Gebäude werden geladen');
-  else if (s === 'error') notice('Gebäudedaten derzeit nicht verfügbar');
+  else if (s === 'error') notice('Gebäude lassen sich gerade nicht laden');
   else notice('');
 }
 
@@ -289,7 +289,7 @@ async function refreshPlaces() {
   const run = ++placesRun;
   // Weit herausgezoomt in Hamburg: vorab berechnete Profile, nichts live laden
   if (profileMode()) { refreshProfiles(); renderPlaces(); return; }
-  if (state.filters.bench) { refreshBenches(run); return; }
+  if (state.filters.bench) refreshBenches();
   const keys = map.getZoom() >= OVERVIEW_ZOOM ? layer.visibleTiles() : [];
   if (!keys.length || keys.length > MAX_TILES) {
     state.places = [];
@@ -306,7 +306,7 @@ async function refreshPlaces() {
     const { fast, full } = places.inTiles(keys);
     state.fastP = fast
       .then((list) => { if (state.placesKey === key && !state.haveOsm) { state.places = list; state.source = 'tiles'; } })
-      .catch(() => { if (state.placesKey === key) listStatus('Orte nicht verfügbar: Kartendaten nicht erreichbar'); });
+      .catch(() => { if (state.placesKey === key) listStatus('Orte lassen sich gerade nicht laden'); });
     full.then(async (list) => {
       if (state.placesKey !== key) return;
       state.fullDone = true;
@@ -330,35 +330,39 @@ function listStatus(text) {
   $('listMeta').textContent = '';
 }
 
-/** Bänke (eigene Ansicht, nur bei starkem Zoom): aus OpenStreetMap über Overpass. */
-async function refreshBenches(run) {
+/** Bänke (zusätzlich zu Cafés und Bars, nur bei starkem Zoom): aus OpenStreetMap über Overpass. */
+async function refreshBenches() {
   const keys = map.getZoom() >= PLACES_ZOOM ? layer.visibleTiles() : [];
-  if (!keys.length || keys.length > MAX_TILES) { state.places = []; state.placesKey = ''; renderPlaces(); return; }
-  const key = 'b:' + keys.join(',');
-  if (key !== state.placesKey) {
-    state.placesKey = key;
-    state.places = [];
-    state.benchError = false;
-    listStatus('Bänke werden geladen');
-    state.benchP = places.benchesIn(keys).then((list) => {
-      if (state.placesKey !== key) return;
-      if (!list) state.benchError = true;
-      else { state.places = list; state.source = 'osm'; }
-    });
-  }
-  await state.benchP;
-  if (run !== placesRun) return;
-  if (state.benchError) { renderPlaces(); return; }
-  listStatus('Sonne wird berechnet');
-  try { await places.prepare(visiblePlaces(Infinity)); } catch { return; }
-  if (run !== placesRun) return;
+  if (!keys.length || keys.length > MAX_TILES) return;
+  const key = keys.join(',');
+  if (key === state.benchKey) return;
+  state.benchKey = key;
+  state.benchError = false;
+  const list = await places.benchesIn(keys);
+  if (state.benchKey !== key) return;
+  if (!list) { state.benchError = true; state.benchKey = ''; renderPlaces(); return; }
+  state.benches = list;
+  try { await places.prepare(visiblePlaces(Infinity)); } catch { /* Gebäude fehlen */ }
   renderPlaces();
 }
+
+/** Alle geladenen Orte: Cafés und Bars, dazu Bänke, wenn gewählt. */
+function allPlaces() {
+  return state.filters.bench && state.benches ? state.places.concat(state.benches) : state.places;
+}
+
+/** Gewählte Arten; ohne Auswahl Cafés und Bars (Bänke nur auf Wunsch). */
+function shownKinds() {
+  const f = state.filters;
+  const k = ['cafe', 'bar', 'bench'].filter((x) => f[x]);
+  return k.length ? k : ['cafe', 'bar'];
+}
+const kindOf = (p) => (p.bench ? 'bench' : p.kind);
 
 function visiblePlaces(limit = MAX_LIST) {
   const b = map.getBounds();
   const c = map.getCenter();
-  return state.places
+  return allPlaces()
     .filter((p) => b.contains([p.lon, p.lat]) || p.id === state.selected)
     .map((p) => ({ p, d: distKm(c, { lat: p.lat, lng: p.lon }) }))
     .sort((a, b2) => a.d - b2.d)
@@ -417,11 +421,10 @@ function openText(p, t, code) {
 
 function passes(p, inf, i) {
   const f = state.filters;
-  if (f.bench) return !p.bench ? false : !(f.sun && !(inf.sun[i] >= SUNNY));
-  if (p.bench) return false;
-  if (f.cafe !== f.bar && !f[p.kind]) return false;
-  if (f.seat && p.seating !== true) return false;
-  if (f.open && inf.open[i] !== 1) return false;
+  if (!shownKinds().includes(kindOf(p))) return false;
+  // Bänke haben keine Öffnungszeiten und sind selbst der Sitzplatz
+  if (!p.bench && f.seat && p.seating !== true) return false;
+  if (!p.bench && f.open && inf.open[i] !== 1) return false;
   if (f.sun && !(inf.sun[i] >= SUNNY)) return false;
   return true;
 }
@@ -444,7 +447,7 @@ function renderPlaces() {
     // Volle Tageskurve nur für die Liste; für weitere Punkte reicht der aktuelle Zeitpunkt
     const inf = k < MAX_LIST || zoomOk ? info(p) : { sun: Object.assign([], { [i]: places.sunAt(p, state.dayKey, state.suns, i) }), open: openArr(p), lite: true };
     if (!inf) continue;
-    if (state.filters.open && inf.open[i] === 2) unknownHours++;
+    if (state.filters.open && !p.bench && inf.open[i] === 2) unknownHours++;
     if (!passes(p, inf, i) && p.id !== state.selected) continue;
     rows.push({ p, inf });
   }
@@ -461,7 +464,7 @@ function renderPlaces() {
   // Aus der Übersicht angetippter Ort: nach dem Heranzoomen den passenden Live-Ort öffnen
   const pend = state.pendingSelect;
   if (pend && zoomOk && !state.selected) {
-    const hit = state.places.find((x) => x.name === pend.name && metersBetween(x, pend) < 60);
+    const hit = allPlaces().find((x) => x.name === pend.name && metersBetween(x, pend) < 60);
     if (hit) { state.pendingSelect = null; select(hit.id); return; }
     if (Date.now() - pend.at > 30000) state.pendingSelect = null;
   }
@@ -472,7 +475,7 @@ function renderPlaces() {
     features: rows.map(({ p, inf }, k) => {
       let st = inf.open[i] === 0 ? 'closed' : sunState(inf.sun[i]);
       if (state.cloudy && (st === 'sun' || st === 'part')) st = 'cloudsun';
-      return { type: 'Feature', properties: { id: p.id, name: p.bench ? '' : p.name, state: st, selected: p.id === state.selected, rank: k },
+      return { type: 'Feature', properties: { id: p.id, name: p.bench ? '' : p.name, bench: !!p.bench, state: st, selected: p.id === state.selected, rank: k },
         geometry: { type: 'Point', coordinates: [p.lon, p.lat] } };
     }),
   });
@@ -481,7 +484,8 @@ function renderPlaces() {
 
   // Liste
   const sunny = rows.filter(({ inf }) => inf.sun[i] >= SUNNY && inf.open[i] !== 0).length;
-  const bench = state.filters.bench;
+  const kinds = shownKinds();
+  const bench = kinds.length === 1 && kinds[0] === 'bench';
   const word = (n) => (bench ? (n === 1 ? 'Bank' : 'Bänke') : n === 1 ? 'Ort' : 'Orte');
   if (overview) {
     $('listTitle').textContent = rows.length ? `${rows.length} ${word(rows.length)} in der Sonne` : 'Keine Orte in der Sonne';
@@ -497,10 +501,10 @@ function renderPlaces() {
     note(bench ? 'Bänke erscheinen beim Heranzoomen.' : zoom < OVERVIEW_ZOOM || state.placesKey === '' ? 'Orte erscheinen beim Heranzoomen.' : 'Orte werden geladen.');
     return;
   }
-  if (bench && state.benchError) { note('Bänke nicht verfügbar: Datenquelle antwortet nicht.'); return; }
-  if (overview) note('Alle Orte erscheinen beim Heranzoomen.');
+  if (state.filters.bench && state.benchError) note('Bänke lassen sich gerade nicht laden.');
+  if (overview) note(state.filters.bench ? 'Alle Orte und Bänke erscheinen beim Heranzoomen.' : 'Alle Orte erscheinen beim Heranzoomen.');
   if (state.cloudy) note(cloudNote(t));
-  if (state.source === 'tiles') note(state.fullDone ? 'Öffnungszeiten nicht verfügbar: Datenquelle antwortet nicht.' : 'Öffnungszeiten werden geladen.');
+  if (state.source === 'tiles') note(state.fullDone ? 'Öffnungszeiten lassen sich gerade nicht laden.' : 'Öffnungszeiten werden geladen.');
   if (state.filters.open && unknownHours) note(`${unknownHours} ${unknownHours === 1 ? 'Ort' : 'Orte'} ohne Öffnungszeiten ausgeblendet.`);
   if (!rows.length) { note(`Keine ${bench ? 'Bänke' : 'Orte'} für die gewählten Filter.`); return; }
   for (const { p, inf } of rows) {
@@ -532,7 +536,7 @@ const LIVE_MAX_LOOKUP = 400;   // höchstens so viele Kacheln im Zwischenspeiche
 /** Zoom 10–15: Sonnenplätze aus Horizontprofilen (Hamburg-Datei und/oder im Browser berechnet). */
 function profileMode() {
   const z = map.getZoom();
-  return !!live && !state.filters.bench && z >= PROFILE_ZOOM && z < PLACES_ZOOM;
+  return !!live && z >= PROFILE_ZOOM && z < PLACES_ZOOM;
 }
 
 /** Profile für den Ausschnitt laden bzw. berechnen. */
@@ -573,8 +577,9 @@ function renderProfiles() {
   for (const pl of live.placesIn(state.profileTiles || [])) if (!seen.has(pl.id) && b.contains([pl.lon, pl.lat])) { seen.add(pl.id); all.push(pl); }
   state.profileIndex = new Map(all.map((pl) => [pl.id, pl]));
   const sunny = [];
+  const kinds = shownKinds();
   for (const pl of all) {
-    if (f.cafe !== f.bar && !f[pl.kind]) continue;
+    if (!kinds.includes(pl.kind)) continue;
     if (sunFraction(pl, sun, 36) >= SUNNY) sunny.push(pl);
   }
   const center = { lat: c.lat, lon: c.lng };
@@ -594,6 +599,7 @@ function renderProfiles() {
   ul.replaceChildren();
   const note = (text) => { const li = document.createElement('li'); li.className = 'empty'; li.textContent = text; ul.append(li); };
   const pg = state.profileProgress;
+  if (f.bench) note('Bänke erscheinen beim Heranzoomen.');
   if ((state.profileTiles?.length || 0) > LIVE_MAX_LOOKUP) note('Orte erscheinen beim Heranzoomen.');
   else if (pg && pg.done < pg.total) note(pg.compute ? `Sonne wird berechnet: ${Math.round((pg.done / pg.total) * 100)} %.` : 'Weitere Orte erscheinen beim Heranzoomen.');
   if (state.cloudy) note(cloudNote(state.steps[i]));
@@ -620,7 +626,7 @@ function renderProfiles() {
 
 function select(id) {
   state.selected = id;
-  const p = state.places.find((x) => x.id === id);
+  const p = allPlaces().find((x) => x.id === id);
   if (p) loadPrecise(p);
   if (p) {
     const pad = window.innerWidth >= 760 ? 0 : Math.min(window.innerHeight * 0.55, sheetHeights().medium) / 2;
@@ -666,7 +672,7 @@ function deselect() {
 }
 
 function renderDetail() {
-  const p = state.places.find((x) => x.id === state.selected);
+  const p = allPlaces().find((x) => x.id === state.selected);
   const v = $('detailView');
   if (!p) { deselect(); return; }
   const inf = info(p);
@@ -724,7 +730,7 @@ function renderDetail() {
       <h3>Öffnungszeiten</h3>
       ${o.text ? `<div class="status-line ${o.cls}">${o.text}</div>` : ''}
       ${week ? `<ul class="kv">${week.map((r) => `<li class="${r.today ? 'today' : ''}"><span>${r.day}</span><span class="v">${r.text}</span></li>`).join('')}</ul>`
-        : `<p class="note">${state.source === 'tiles' ? 'Nicht verfügbar: Datenquelle antwortet nicht.' : 'Keine Angabe in OpenStreetMap.'}</p>`}
+        : `<p class="note">${state.source === 'tiles' ? 'Lassen sich gerade nicht laden.' : 'Keine Angabe in OpenStreetMap.'}</p>`}
     </section>`}
 
 `;
@@ -745,7 +751,7 @@ function preciseNote(p, inf) {
   if (inf.precise) return 'Gebäude aus dem 3D-Stadtmodell Hamburg.';
   const st = state.preciseStatus;
   if (st?.id === p.id && st.status === 'loading') return 'Gebäudehöhen aus OpenStreetMap; 3D-Stadtmodell wird geladen.';
-  if (st?.id === p.id && st.status === 'error') return 'Gebäudehöhen aus OpenStreetMap; 3D-Stadtmodell nicht erreichbar.';
+  if (st?.id === p.id && st.status === 'error') return 'Gebäudehöhen aus OpenStreetMap; 3D-Stadtmodell ließ sich nicht laden.';
   return 'Gebäudehöhen aus OpenStreetMap.';
 }
 
@@ -834,7 +840,7 @@ async function openNearby() {
   if (!origin) {
     const c = map.getCenter();
     origin = { lat: c.lat, lon: c.lng };
-    originLabel = ' um die Kartenmitte (Standort nicht verfügbar)';
+    originLabel = ' um die Kartenmitte, weil der Standort unbekannt ist';
   }
   if (run !== nearRun) return;
   const now = new Date();
@@ -865,7 +871,7 @@ async function openNearby() {
     .sort((a, b) => a.d - b.d);
 
   status('Sonne wird berechnet.');
-  try { await places.prepare(cand.map((x) => x.p)); } catch { status('Gebäudedaten derzeit nicht verfügbar.'); return; }
+  try { await places.prepare(cand.map((x) => x.p)); } catch { status('Gebäude lassen sich gerade nicht laden.'); return; }
   if (run !== nearRun) return;
 
   // Heutige Zeitschritte am Standort
@@ -1000,7 +1006,7 @@ function showRatingButtons(box, p) {
         },
         sun: { altitude: +s.altDeg.toFixed(2), azimuth: +s.bearingDeg.toFixed(2) },
         weather: wx ? { cloud: wx.cloud, sunMin: wx.sunMin } : null,
-        app: 'sunseat-v21',
+        app: 'sunseat-v22',
       };
       let ok = false;
       try {
@@ -1011,7 +1017,7 @@ function showRatingButtons(box, p) {
         state.reported.set(p.id, { answer, at: Date.now() });
         box.innerHTML = `<p class="fb-done">Gemeldet: ${answer === 'sun' ? 'Sonne' : 'keine Sonne'} (${uhr(now)}).</p>`;
       } else {
-        box.innerHTML = '<p class="fb-done">Nicht gemeldet: Server nicht erreichbar.</p>';
+        box.innerHTML = '<p class="fb-done">Meldung ließ sich nicht senden.</p>';
       }
     };
   });
@@ -1044,8 +1050,8 @@ function locate(fly = true) {
 
 /** Filter, die in der aktuellen Ansicht nicht greifen, sind ausgegraut. */
 function syncChips() {
-  const z = map.getZoom(), bench = state.filters.bench;
-  const off = { open: bench || z < PLACES_ZOOM, seat: bench || z < PLACES_ZOOM, cafe: bench, bar: bench, sun: false, bench: false };
+  const z = map.getZoom();
+  const off = { open: z < PLACES_ZOOM, seat: z < PLACES_ZOOM };
   document.querySelectorAll('[data-filter]').forEach((b) => {
     b.setAttribute('aria-pressed', !!state.filters[b.dataset.filter]);
     b.disabled = !!off[b.dataset.filter];
@@ -1058,11 +1064,9 @@ document.querySelectorAll('[data-filter]').forEach((b) => {
     state.filters[f] = !state.filters[f];
     store.set('filters3', state.filters);
     syncChips();
-    if (f === 'bench') {
-      if (state.selected) deselect();
-      state.places = []; state.placesKey = '';
+    if (f === 'bench' && state.filters.bench) {
       // Bänke gibt es nur bei starkem Zoom
-      if (state.filters.bench && map.getZoom() < PLACES_ZOOM) { map.easeTo({ zoom: PLACES_ZOOM + 0.5, duration: 500 }); return; }
+      if (map.getZoom() < PLACES_ZOOM) { map.easeTo({ zoom: PLACES_ZOOM + 0.5, duration: 500 }); return; }
       refreshPlaces();
       return;
     }
